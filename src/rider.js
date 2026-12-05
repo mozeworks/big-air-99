@@ -13,11 +13,62 @@ const STANCE = 0.27;
 
 const COLORS = {
     jacket: 0xe8532b, panel: 0x8a8f99, pants: 0x17181c, glove: 0x111111,
-    skin: 0xe0b48f, beanie: 0x141414, goggle: 0xf2e019, board: 0xf3f1ea,
+    skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x141414, goggle: 0xf2e019, board: 0xf3f1ea,
     boardGraphic: 0x1c1c1c, binding: 0x222428, boot: 0x2b2d33,
 };
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+
+// The board: one piece with a slight sidecut and round nose and tail that
+// curve up off the snow. Built as a grid so the kick bends smoothly.
+// z0..z1 picks a section along the length (a snapped half uses one side).
+export const BOARD_HALF_LEN = 0.8;
+const BOARD_T = 0.035;
+function boardHalfWidth(z) {
+    const a = Math.abs(z), tip = 0.64, L = BOARD_HALF_LEN;
+    const w = 0.135 - 0.008 * Math.cos(Math.PI * Math.min(a, tip) / (2 * tip));   // sidecut: waist a touch narrower
+    if (a <= tip) return w;
+    const u = Math.min(1, (a - tip) / (L - tip));
+    return w * Math.pow(Math.max(0, 1 - u ** 2.6), 1 / 2.6);                      // blunt round tip
+}
+function boardKick(z) {
+    const u = Math.max(0, (Math.abs(z) - 0.56) / (BOARD_HALF_LEN - 0.56));
+    return 0.12 * u * u;
+}
+export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
+    const N = Math.max(4, Math.round((z1 - z0) / 0.02)), M = 8;
+    const pos = [], idx = [];
+    // Rows along z; each row: M+1 top vertices, then M+1 bottom vertices.
+    for (let i = 0; i <= N; i++) {
+        const z = z0 + (z1 - z0) * i / N;
+        const w = boardHalfWidth(z), y = boardKick(z);
+        for (const side of [1, -1]) {
+            for (let j = 0; j <= M; j++) pos.push(-w + 2 * w * j / M, y + side * BOARD_T / 2, z);
+        }
+    }
+    const R = 2 * (M + 1), top = (i, j) => i * R + j, bot = (i, j) => i * R + M + 1 + j;
+    for (let i = 0; i < N; i++) {
+        for (let j = 0; j < M; j++) {
+            idx.push(top(i, j), top(i + 1, j), top(i, j + 1), top(i, j + 1), top(i + 1, j), top(i + 1, j + 1));
+            idx.push(bot(i, j), bot(i, j + 1), bot(i + 1, j), bot(i, j + 1), bot(i + 1, j + 1), bot(i + 1, j));
+        }
+        // Edges: toe side (j = M) and heel side (j = 0).
+        idx.push(top(i, M), top(i + 1, M), bot(i, M), bot(i, M), top(i + 1, M), bot(i + 1, M));
+        idx.push(top(i, 0), bot(i, 0), top(i + 1, 0), bot(i, 0), bot(i + 1, 0), top(i + 1, 0));
+    }
+    // Close the ends (only matters for a snapped half: a round tip has zero width).
+    for (const [i, flip] of [[0, false], [N, true]]) {
+        for (let j = 0; j < M; j++) {
+            const a = top(i, j), b = top(i, j + 1), c = bot(i, j), d = bot(i, j + 1);
+            if (flip) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+}
 
 // Base graphic, 90s style: "Moze" in a big slanted brush script, hot pink,
 // running down the board, with a long swoosh that sweeps up under it from
@@ -35,7 +86,7 @@ function baseTexture() {
         const pts = [];
         for (let i = 0; i <= 64; i++) {
             const t = i / 64;
-            const x = 40 + t * 950;
+            const x = 8 + t * 1010;
             const y = 236 - 150 * t * t + 22 * Math.sin(t * Math.PI);
             const w = (3 + 18 * Math.sin(Math.PI * Math.pow(t, 0.7))) + grow;
             pts.push([x, y, w]);
@@ -48,14 +99,14 @@ function baseTexture() {
     };
 
     const word = 'Moze';
-    const font = 'bold 260px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive';
+    const font = '260px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive';
     g.font = font;
     g.textBaseline = 'alphabetic';
     const tw = g.measureText(word).width;
-    const sx = Math.min(1.4, 760 / tw);
+    const sx = 950 / tw;
     const text = (stroke) => {
         g.save();
-        g.translate(150, 196);
+        g.translate(14, 196);
         g.transform(1, 0, -0.22, 1, 0, 0);   // extra slant
         g.scale(sx, 1);
         g.font = font;
@@ -64,14 +115,14 @@ function baseTexture() {
     };
 
     g.lineJoin = 'round';
-    // Dark outline under everything, then the pink on top. Stroking the text
-    // in pink as well fattens a thin script into a bold brush.
+    // Thin dark outline under everything, then the pink on top. Keep the
+    // strokes light so the counters (the hole in the o) stay open.
     g.fillStyle = BASE_INK; g.strokeStyle = BASE_INK;
-    swoosh(7);
-    g.lineWidth = 22; text(true);
+    swoosh(5);
+    g.lineWidth = 7; text(true);
     g.fillStyle = BASE_PINK; g.strokeStyle = BASE_PINK;
     swoosh(0);
-    g.lineWidth = 11; text(true); text(false);
+    g.lineWidth = 1.5; text(true); text(false);
 
     const tex = new THREE.CanvasTexture(c);
     tex.anisotropy = 4;
@@ -279,20 +330,17 @@ export class Rider {
 
         // Board + bindings + boots: rigid group that the pose moves around.
         this.board = new THREE.Group();
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.035, 1.12), mat(COLORS.board));
-        const nose = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.035, 0.24), mat(COLORS.board));
-        nose.position.set(0, 0.035, -0.66); nose.rotation.x = 0.32;
-        const tail = nose.clone(); tail.position.z = 0.66; tail.rotation.x = -0.32;
+        const deck = new THREE.Mesh(boardGeometry(), mat(COLORS.board));
         const graphic = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, 0.16), mat(COLORS.boardGraphic));
         graphic.position.set(0, 0.022, -0.45);
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.3), mat(0xd8261e));
         stripe.position.set(0.05, 0.022, 0.42);
-        this.board.add(deck, nose, tail, graphic, stripe);
+        this.board.add(deck, graphic, stripe);
         // Base graphic, facing out of the base and running along the board
         // with the tops of the letters toward the heel edge: that edge is up
         // when you grab a method, so the name reads upright for a goofy rider.
         // setGoofy() keeps it from reading mirrored.
-        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.26), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
+        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.26), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
         this.baseLabel.position.y = -0.0185;
         this.baseLabel.rotation.set(Math.PI / 2, 0, Math.PI / 2);
         this.board.add(this.baseLabel);
@@ -346,6 +394,33 @@ export class Rider {
         const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.035, 8), mat(0x111111));
         strap.position.y = 0.01;
         this.head.add(skull, beanie, strap, goggles);
+        // Grunge hair: shaggy brown chunks hanging out from under the back of
+        // the beanie to about the neck, uneven ends, nothing framing the face.
+        // A cap of hair under the beanie shows if the beanie gets knocked off.
+        const hair = new THREE.Group();
+        const hairMat = [mat(COLORS.hair), mat(COLORS.hairDark)];
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.117, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat[0]);
+        cap.position.set(-0.008, 0.012, 0);
+        hair.add(cap);
+        // [angle round the head (0 = face, PI = back), length, width, flare, splay]
+        // Uneven, piecey and flicking out at the ends: grunge, not a bob.
+        const strands = [
+            [2.15, 0.09, 0.035, 0.45, 0.2], [2.4, 0.14, 0.04, 0.3, -0.1], [2.62, 0.11, 0.035, 0.42, 0.15],
+            [2.85, 0.16, 0.042, 0.28, -0.12], [3.05, 0.12, 0.038, 0.4, 0.1], [3.25, 0.17, 0.04, 0.25, -0.05],
+            [3.45, 0.11, 0.036, 0.45, 0.18], [3.67, 0.15, 0.042, 0.3, -0.15], [3.9, 0.1, 0.035, 0.42, 0.12],
+            [4.12, 0.13, 0.038, 0.35, -0.2],
+            [2.75, 0.1, 0.04, 0.15, 0.05], [3.35, 0.12, 0.045, 0.12, -0.05],
+        ];
+        strands.forEach(([a, l, w, flare, splay], i) => {
+            const chunk = new THREE.Mesh(new THREE.BoxGeometry(0.02, l + 0.035, w).translate(0, -(l + 0.035) / 2, 0), hairMat[i % 3 === 1 ? 1 : 0]);
+            const r = i >= 10 ? 0.095 : 0.106;                               // a second layer just inside
+            chunk.position.set(Math.cos(a) * r, 0.03, Math.sin(a) * r);       // roots tucked under the beanie
+            chunk.rotation.y = -a;                                           // face outward
+            chunk.rotateZ(flare);                                            // flick out
+            chunk.rotateX(splay);                                            // messy
+            hair.add(chunk);
+        });
+        this.head.add(hair);
         // Gear that can come off in a crash (see Debris).
         this.gogglesSet = new THREE.Group();
         this.head.remove(strap, goggles);

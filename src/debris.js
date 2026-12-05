@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boardGeometry, BOARD_HALF_LEN } from './rider.js';
 
 // Loose pieces knocked off the rider in a crash — beanie, goggles, gloves,
 // the board (or both halves of it). Each piece is a copy of the rider's mesh
@@ -37,8 +38,7 @@ export class Debris {
                 if (child === board.children[0] || Math.sign(child.position.z) !== side) continue;
                 half.add(child.clone(true));
             }
-            const deck = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.035, 0.5), board.children[0].material);
-            deck.position.z = side * 0.28;
+            const deck = new THREE.Mesh(side < 0 ? boardGeometry(-BOARD_HALF_LEN, -0.03) : boardGeometry(0.03, BOARD_HALF_LEN), board.children[0].material);
             half.add(deck);
             board.matrixWorld.decompose(half.position, half.quaternion, half.scale);
             this.scene.add(half);
