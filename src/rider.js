@@ -19,6 +19,65 @@ const COLORS = {
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 
+// Base graphic, 90s style: "Moze" in a big slanted brush script, hot pink,
+// running down the board, with a long swoosh that sweeps up under it from
+// the tail end and trails off past the last letter.
+const BASE_PINK = '#e8197d', BASE_INK = '#7a0c3f';
+function baseTexture() {
+    const W = 1024, H = 256;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+
+    // The swoosh: a tapered stroke, thin at the start, fat in the middle,
+    // thinning to a point at the far end.
+    const swoosh = (grow) => {
+        const pts = [];
+        for (let i = 0; i <= 64; i++) {
+            const t = i / 64;
+            const x = 40 + t * 950;
+            const y = 236 - 150 * t * t + 22 * Math.sin(t * Math.PI);
+            const w = (3 + 18 * Math.sin(Math.PI * Math.pow(t, 0.7))) + grow;
+            pts.push([x, y, w]);
+        }
+        g.beginPath();
+        pts.forEach(([x, y, w], i) => i ? g.lineTo(x, y - w / 2) : g.moveTo(x, y - w / 2));
+        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i][0], pts[i][1] + pts[i][2] / 2);
+        g.closePath();
+        g.fill();
+    };
+
+    const word = 'Moze';
+    const font = 'bold 260px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive';
+    g.font = font;
+    g.textBaseline = 'alphabetic';
+    const tw = g.measureText(word).width;
+    const sx = Math.min(1.4, 760 / tw);
+    const text = (stroke) => {
+        g.save();
+        g.translate(150, 196);
+        g.transform(1, 0, -0.22, 1, 0, 0);   // extra slant
+        g.scale(sx, 1);
+        g.font = font;
+        if (stroke) g.strokeText(word, 0, 0); else g.fillText(word, 0, 0);
+        g.restore();
+    };
+
+    g.lineJoin = 'round';
+    // Dark outline under everything, then the pink on top. Stroking the text
+    // in pink as well fattens a thin script into a bold brush.
+    g.fillStyle = BASE_INK; g.strokeStyle = BASE_INK;
+    swoosh(7);
+    g.lineWidth = 22; text(true);
+    g.fillStyle = BASE_PINK; g.strokeStyle = BASE_PINK;
+    swoosh(0);
+    g.lineWidth = 11; text(true); text(false);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 4;
+    return tex;
+}
+
 // --------------------------------------------------------------- poses
 // v3 arrays are [x, y, z]; rotations are Euler [x, y, z] radians.
 export const POSES = {
@@ -225,6 +284,14 @@ export class Rider {
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.3), mat(0xd8261e));
         stripe.position.set(0.05, 0.022, 0.42);
         this.board.add(deck, nose, tail, graphic, stripe);
+        // Base graphic, facing out of the base and running along the board
+        // with the tops of the letters toward the heel edge: that edge is up
+        // when you grab a method, so the name reads upright for a goofy rider.
+        // setGoofy() keeps it from reading mirrored.
+        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.26), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
+        this.baseLabel.position.y = -0.0185;
+        this.baseLabel.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+        this.board.add(this.baseLabel);
         for (const z of [-STANCE, STANCE]) {
             const binding = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.13), mat(COLORS.binding));
             binding.position.set(0, 0.04, z);
@@ -310,6 +377,7 @@ export class Rider {
     setGoofy(goofy) {
         this.goofy = goofy;
         this.rig.scale.x = goofy ? -1 : 1;
+        this.baseLabel.scale.x = goofy ? -1 : 1;   // un-mirror the lettering
     }
 
     // Blend toward a target pose; rate is 1/seconds.
