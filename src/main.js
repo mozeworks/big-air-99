@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, Flurries } from './fx.js';
@@ -436,25 +436,47 @@ function game() {
             camera.fov += (48 - camera.fov) * Math.min(1, dt * 4);
         } else {
             const hv = Math.hypot(p.vel.x, p.vel.z);
-            // On the quarter pipe your direction flips every hit: hold a view
-            // looking down the hill from the run side, wall on the left.
-            if (p.state !== 'crashed' && (p.inQP && p.pos.x < -12 || p.state === 'air' && p.takeoff?.qp)) tmp.set(-0.35, 0, -1).normalize();
-            else if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
+            // Quarter pipe: your direction flips every hit, so ease into a
+            // separate view instead. Hysteresis keeps it from flickering
+            // on and off as you ride in and out of the wall.
+            const onWall = p.state !== 'crashed' && p.s > QP.s0 && p.s < QP.s1
+                && (p.state === 'air' ? p.takeoff?.qp || p.pos.x < QP.x0 + 3 : p.pos.x < (cam.qp > 0.5 ? QP.x0 + 5 : QP.x0 - 0.5));
+            cam.qp = cam.snap ? +onWall : (cam.qp || 0) + (+onWall - (cam.qp || 0)) * (1 - Math.exp(-1.8 * dt));
+            const q = cam.qp * cam.qp * (3 - 2 * cam.qp);
+
+            if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
             else p.forward(tmp);
-            cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-3 * dt)).normalize();
+            // Blend the heading toward "down the hill, wall on the left".
+            tmp.lerp(tmp2.set(-0.3, 0, -1).normalize(), q).normalize();
+            cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-(3 - q * 1.6) * dt)).normalize();
 
             // In the air, rise with the rider's height so the landing is in view.
             const lift = landing ? Math.min(6, p.heightAboveGround * 0.4) : 0;
             const back = p.state === 'crashed' ? 9 : 7.2 + lift * 0.3;
             tmp2.copy(p.pos).addScaledVector(cam.dir, -back);
             tmp2.y = Math.max(p.pos.y + 2.7 + lift, heightAt(tmp2.x, tmp2.z) + 1.4);
+            if (q > 0) {
+                // Quarter pipe view: stand out on the run (never up against
+                // the wall), behind and a bit above the coping, so the whole
+                // hit — up, air, back down — stays framed without the camera
+                // riding up and down the wall with you.
+                const qx = Math.max(p.pos.x + 7, QP.x0 + 6);
+                const qz = p.pos.z + 8;
+                const foot = heightAt(QP.x0 + 1, p.pos.z);
+                const qy = Math.max(foot + QP.height * 0.9 + 1.5, p.pos.y + 1.2);
+                tmp2.x += (qx - tmp2.x) * q;
+                tmp2.z += (qz - tmp2.z) * q;
+                tmp2.y += (Math.max(qy, heightAt(qx, qz) + 1.4) - tmp2.y) * q;
+            }
             if (cam.snap) camera.position.copy(tmp2);
-            else camera.position.lerp(tmp2, 1 - Math.exp(-7 * dt));
+            else camera.position.lerp(tmp2, 1 - Math.exp(-(7 - q * 4) * dt));
 
             tmp.copy(p.pos).addScaledVector(cam.dir, 5); tmp.y = p.pos.y + 0.7;
             // Coming down: aim partway at the landing spot.
             if (landing && p.vel.y < 0) tmp.lerp(landing.pos, Math.min(0.45, 0.15 + p.heightAboveGround * 0.04));
-            if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-10 * dt));
+            // On the quarter pipe aim at the rider, a little downhill of them.
+            if (q > 0) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.5, p.pos.z - 3), q);
+            if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-(10 - q * 5) * dt));
             const fovTarget = 60 + Math.min(14, p.speed * 0.45);
             camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 3);
             cam.snap = false;
