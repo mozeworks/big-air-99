@@ -57,6 +57,19 @@ export const FEATURES = [
 // A straight rail on the run-in, right of center. Ollie onto it.
 export const RAIL = { x: 7, s0: 80, s1: 108, height: 0.45 };
 
+// Quarter pipe along the left side of the first hill. The wall starts at
+// x0 and rises to the left: a circular transition of radius R up to maxDeg,
+// then a flat deck you can ride along, then a back slope down into the
+// trees. Height fades in over rampTop at the top end, so you can roll up onto
+// the deck from the start, and fades out over rampBot at the bottom end.
+export const QP = { s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 };
+QP.topD = QP.R * Math.sin(QP.maxDeg * Math.PI / 180);      // ~4.4 m out to the coping
+QP.height = QP.R * (1 - Math.cos(QP.maxDeg * Math.PI / 180)); // ~3.7 m tall
+// One spot where the wall keeps going up past the deck: a tombstone.
+export const TOMBSTONE = { s: 100, halfW: 5, h: 2.2, top: 0.6 };
+// A rail on the deck, parallel to the coping.
+export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: 56, s1: 80, height: 0.45 };
+
 // Out of bounds. Between the groomed run and the rope line you can explore
 // the trees; past the rope (or off either end of the course) is bear country.
 export const BOUNDS = { x: 40, sMin: -30, sMax: 685, warn: 6 };
@@ -105,6 +118,35 @@ export function profileHeight(s) {
 
 export function profileGrade(s) {
     return gradeAt(s);
+}
+
+const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+const TAN_MAX = Math.tan(QP.maxDeg * Math.PI / 180);
+
+// Height of the quarter pipe above the run at (x, s); 0 away from it.
+export function qpHeight(x, s) {
+    if (s <= QP.s0 || s >= QP.s1) return 0;
+    const d = QP.x0 - x;  // how far into the wall
+    if (d <= 0) return 0;
+    let y;
+    if (d < QP.topD) y = QP.R - Math.sqrt(QP.R * QP.R - d * d);
+    else y = QP.height - Math.max(0, d - QP.topD - QP.deck) * QP.back;
+    // Tombstone: the wall carries on at the same angle above the deck, a
+    // thin slab with a rounded top, then drops back down to the deck.
+    const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
+    if (Math.abs(u) < 1 && d > QP.topD) {
+        const e = TOMBSTONE.h * (1 - u ** 4) ** 2;
+        const back = QP.topD + 2 * TOMBSTONE.h / TAN_MAX + TOMBSTONE.top;
+        const ext = Math.min(e, (d - QP.topD) * TAN_MAX, (back - d) * TAN_MAX);
+        if (ext > 0) y += ext;
+    }
+    const env = smooth((s - QP.s0) / QP.rampTop) * smooth((QP.s1 - s) / QP.rampBot);
+    return y * env;
+}
+
+// On the quarter pipe (wall or deck), where steep ground is meant to be ridden.
+export function inQuarterPipe(x, s) {
+    return s > QP.s0 && s < QP.s1 && x < QP.x0 + 0.5 && x > QP.x0 - QP.topD - QP.deck - 1.5;
 }
 
 // Extra height of the ledge above the chute at s (0 outside the ledge).

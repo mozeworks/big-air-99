@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
     profileHeight, profileGrade, ledgeDelta, LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT,
     COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, LIP2_S, CLIFF_S, CLIFF_X, LEDGE_START_S, FEATURES, RAIL, BOUNDS,
+    QP, TOMBSTONE, DECK_RAIL, qpHeight, inQuarterPipe,
 } from './profile.js';
 
 const W = COURSE_HALF_WIDTH;
@@ -40,7 +41,7 @@ function ledgeWeight(x) {
 
 export function heightAt(x, z) {
     const s = -z;
-    return profileHeight(s) + lateral(x, s) + ledgeWeight(x) * ledgeDelta(s);
+    return profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s);
 }
 
 const _n = new THREE.Vector3();
@@ -51,6 +52,7 @@ export function normalAt(x, z, out = _n) {
     return out.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
 }
 
+export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe };
 export { LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT, W as COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, profileGrade, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, BOUNDS };
 
 // ---------------------------------------------------------------- mesh
@@ -61,10 +63,21 @@ const BERM = new THREE.Color(0xd2dcef);
 const ROCK = new THREE.Color(0x4a4d57);
 const LIP_DYE = new THREE.Color(0xff5a1f);
 const BLUE_DYE = new THREE.Color(0x2f6bff);
+const TOMB_ICE = new THREE.Color(0x9cc8f0);
 
 function buildTerrainMesh() {
-    const dx = 1.25, ds = 0.5;
-    const cols = Math.round((2 * X_EXTENT) / dx) + 1;
+    const ds = 0.5;
+    // Columns every 1.25 m, but much finer across the quarter pipe so the
+    // transition, coping and tombstone are smooth and match the physics.
+    const xs = [];
+    const fineA = QP.x0 - QP.topD - QP.deck - 6, fineB = QP.x0 + 1;
+    const copeA = QP.x0 - QP.topD - 2 * TOMBSTONE.h / Math.tan(QP.maxDeg * Math.PI / 180) - TOMBSTONE.top - 0.3;
+    const copeB = QP.x0 - QP.topD + 0.6;
+    for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += 1.25) if (x < fineA || x > fineB) xs.push(x);
+    for (let x = fineA; x <= fineB + 1e-6; x += 0.25) if (x < copeA || x > copeB) xs.push(x);
+    for (let x = copeA; x <= copeB + 1e-6; x += 0.08) xs.push(x);
+    xs.sort((a, b) => a - b);
+    const cols = xs.length;
     const rows = Math.round((S_MAX - S_MIN) / ds) + 1;
     const pos = new Float32Array(cols * rows * 3);
     const col = new Float32Array(cols * rows * 3);
@@ -73,13 +86,26 @@ function buildTerrainMesh() {
     for (let r = 0; r < rows; r++) {
         const s = S_MIN + r * ds;
         for (let k = 0; k < cols; k++) {
-            const x = -X_EXTENT + k * dx;
+            const x = xs[k];
             const i = (r * cols + k) * 3;
             const y = heightAt(x, -s);
             pos[i] = x; pos[i + 1] = y; pos[i + 2] = -s;
 
             const d = Math.abs(x) - W;
-            if (d > 0) {
+            const qpH = qpHeight(x, s);
+            if (qpH > 0.02 && qpH >= lateral(x, s)) {
+                // Quarter pipe: smooth packed snow, a dyed coping line,
+                // and a blue-ice tombstone with an orange top.
+                const n = normalAt(x, -s);
+                c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, (1 - n.y) * 1.4));
+                const dd = QP.x0 - x;
+                if (dd >= QP.topD - 0.05 && dd < QP.topD + 0.25) c.copy(LIP_DYE);
+                const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
+                if (Math.abs(u) < 1 && dd > QP.topD && qpH > QP.height + 0.15) {
+                    c.copy(TOMB_ICE);
+                    if (qpH > QP.height + TOMBSTONE.h * (1 - u ** 4) ** 2 - 0.12) c.copy(LIP_DYE);
+                }
+            } else if (d > 0) {
                 const n = normalAt(x, -s);
                 c.copy(BERM);
                 if (n.y < 0.62) c.lerp(ROCK, Math.min(1, (0.62 - n.y) * 4));
@@ -205,6 +231,7 @@ function buildFlags(scene) {
 function buildSigns(scene) {
     const signs = [
         [65, 1, ['RAIL →', 'OLLIE ON']],
+        [16, -1, ['← QUARTER', 'PIPE + RAIL']],
         [150, 1, ['KICKER', '55-70 KM/H']],
         [330, 1, ['STEP-DOWN', 'MAX 60 KM/H', '↓ BRAKE']],
         [500, -1, ['← CLIFF', 'MAX 30 KM/H']],
@@ -271,6 +298,7 @@ function buildBoundary(scene) {
     }
     for (const [s, side, dist, bg, title, lines] of signs) {
         if (s > BOUNDS.sMax - 5) continue;
+        if (inQuarterPipe(side * dist, s)) continue;
         const canvas = document.createElement('canvas');
         canvas.width = 256; canvas.height = 160;
         const g = canvas.getContext('2d');
@@ -378,14 +406,14 @@ function buildFinish(scene) {
     scene.add(group);
 }
 
-function buildRail(scene) {
+function buildRail(scene, RAIL, color = 0xff3b1f) {
     const a = new THREE.Vector3(RAIL.x, heightAt(RAIL.x, -RAIL.s0) + RAIL.height, -RAIL.s0);
     const b = new THREE.Vector3(RAIL.x, heightAt(RAIL.x, -RAIL.s1) + RAIL.height, -RAIL.s1);
     const d = new THREE.Vector3().subVectors(b, a);
     const len = d.length();
     const tube = new THREE.Mesh(
         new THREE.CylinderGeometry(0.05, 0.05, len, 8).translate(0, len / 2, 0),
-        new THREE.MeshLambertMaterial({ color: 0xff3b1f }),
+        new THREE.MeshLambertMaterial({ color }),
     );
     tube.position.copy(a);
     tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
@@ -430,7 +458,7 @@ export function buildCourse(scene) {
     buildSigns(scene);
     buildBoundary(scene);
     buildFinish(scene);
-    const rail = buildRail(scene);
+    const rails = [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     buildBackdrop(scene);
 
     // Bucket trees by downhill distance for cheap collision checks.
@@ -441,7 +469,7 @@ export function buildCourse(scene) {
         buckets.get(b).push(t);
     }
     return {
-        rail,
+        rails,
         treeNear(x, y, z) {
             const b = Math.floor(-z / 10);
             for (const k of [b - 1, b, b + 1]) {

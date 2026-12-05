@@ -436,7 +436,10 @@ function game() {
             camera.fov += (48 - camera.fov) * Math.min(1, dt * 4);
         } else {
             const hv = Math.hypot(p.vel.x, p.vel.z);
-            if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
+            // On the quarter pipe your direction flips every hit: hold a view
+            // looking down the hill from the run side, wall on the left.
+            if (p.state !== 'crashed' && (p.inQP && p.pos.x < -12 || p.state === 'air' && p.takeoff?.qp)) tmp.set(-0.35, 0, -1).normalize();
+            else if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
             else p.forward(tmp);
             cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-3 * dt)).normalize();
 

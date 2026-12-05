@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, normalAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH } from './course.js';
+import { heightAt, normalAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe } from './course.js';
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
@@ -38,6 +38,9 @@ const NO_INPUT = { left: false, right: false, up: false, down: false, jump: fals
 // rocking back and forth in a dip) for STUCK_TIME s. Traversing sideways
 // through the trees still counts as going somewhere. Ski patrol hikes you up.
 const STUCK_TIME = 8, STUCK_GAIN = 3, STUCK_SIDEWAYS = 8;
+// Quarter pipe airs: how far out from the coping you come back down (m),
+// so you drop back into the transition instead of landing on the deck.
+const QP_DRIFT = 0.35;
 const freshGrab = () => ({ held: false, type: null, time: 0, hold: 0, maxTweak: 0, used: false, done: [] });
 
 export class Player {
@@ -59,6 +62,8 @@ export class Player {
         this._b = new THREE.Vector3();
         this._q = new THREE.Quaternion();
         this._q2 = new THREE.Quaternion();
+        this._q3 = new THREE.Quaternion();
+        this._c = new THREE.Vector3();
         this.reset();
     }
 
@@ -89,6 +94,7 @@ export class Player {
         this.lastLanding = null;
         this.rail = null;
         this.railCooldown = 0;
+        this.qpAir = null;
         this.layout = 0;
         this.bearing = false;
         this.offTrail = false;
@@ -108,6 +114,7 @@ export class Player {
     get s() { return -this.pos.z; }
     get speed() { return this.vel.length(); }
     get heightAboveGround() { return this.pos.y - heightAt(this.pos.x, this.pos.z); }
+    get inQP() { return inQuarterPipe(this.pos.x, this.s); }
     get grabbing() { return this.state === 'air' && this.grab.held; }
     get slowmo() { return this.grabbing && this.heightAboveGround > 3 && this.grab.time > 0.15; }
 
@@ -155,7 +162,8 @@ export class Player {
 
     stepGround(h, input, eff) {
         const n = normalAt(this.pos.x, this.pos.z, this.normal);
-        if (n.y < 0.35) n.set(0, 1, 0); // sampling the cliff face itself
+        const qp = this.inQP;  // the quarter pipe wall is steep on purpose
+        if (n.y < 0.35 && !qp) n.set(0, 1, 0); // sampling the cliff face itself
         const v = this.vel;
 
         // Steering. Sketchy landings cost you control for a beat.
@@ -187,9 +195,9 @@ export class Player {
         // Skating at the start deck.
         if (input.up && speed < 5) v.addScaledVector(this.forward(this._a), 2.5 * h);
 
-        // Edge grip: swing velocity toward the board's direction.
-        const f = this.forward(this._a);
-        f.addScaledVector(n, -f.dot(n)).normalize();
+        // Edge grip: swing velocity toward the board's direction — the board
+        // as drawn, laid onto the snow (on a vertical wall too).
+        const f = this.forward(this._a).applyQuaternion(this._q3.setFromUnitVectors(UP, n));
         const sp = v.length();
         if (sp > 0.3) {
             const dir = this._b.copy(v).divideScalar(sp);
@@ -215,7 +223,7 @@ export class Player {
         // is the rock face itself. Don't bend velocity down it; the next
         // step carries you past the edge and you fly off normally.
         const n2 = normalAt(nx, nz, this.normal);
-        if (n2.y < 0.35) { this.normal.set(0, 1, 0); return; }
+        if (n2.y < 0.35 && !qp) { this.normal.set(0, 1, 0); return; }
         const keep = v.length();
         v.addScaledVector(n2, -v.dot(n2)).setLength(keep);
 
@@ -235,9 +243,30 @@ export class Player {
         this.flipArmed = false;
         const feature = FEATURES.find(f => this.s > f.lip - 4 && this.s < f.lip + 1.5
             && (f.side !== 'left' || this.pos.x < CLIFF_X));
-        this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed };
+        // Off the top of the quarter pipe wall, going up.
+        const qp = this.inQP && this.normal.y < 0.6 && this.vel.y > 1;
+        this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp };
+        this.qpAir = qp ? this.qpLipSnap() : null;
         if (popped) this.pos.y += 0.02;
         this.events.onTakeoff?.(this);
+    }
+
+    // Quarter pipe air: like any vert ramp game, kill the speed carrying you
+    // over the deck so you go straight up and drop back into the transition.
+    // Also work out how much the board has to swing round during the air so
+    // a straight air lands fakie and a 180 lands forward, even when you hit
+    // the wall on a diagonal (going up-and-downhill, coming down-and-downhill).
+    qpLipSnap() {
+        const n = this.normal;
+        const flat = this._c.copy(this.vel).applyQuaternion(this._q3.setFromUnitVectors(n, UP));
+        const upYaw = Math.atan2(-flat.x, -flat.z);   // travel going up the wall
+        const downYaw = Math.atan2(flat.x, -flat.z);  // travel coming back down
+        const vy = this.vel.y;
+        this.vel.x = QP_DRIFT * G / (2 * vy);
+        return {
+            n: n.clone(), vy0: vy, T: 2 * vy / G,
+            corr: wrapAngle(downYaw + Math.PI - upYaw), applied: 0,
+        };
     }
 
     // ------------------------------------------------------------ air
@@ -257,6 +286,13 @@ export class Player {
         this.spinVel += (targetSpin - this.spinVel) * Math.min(1, (steer ? 9 : 5) * h);
         this.yaw += this.spinVel * h;
         this.spin += this.spinVel * h;
+        const qa = this.qpAir;
+        if (qa && Math.abs(qa.applied) < Math.abs(qa.corr)) {
+            let d = qa.corr * h / Math.max(0.4, qa.T * 0.85);
+            if (Math.abs(qa.applied + d) > Math.abs(qa.corr)) d = qa.corr - qa.applied;
+            this.yaw += d;
+            qa.applied += d;
+        }
 
         // Flips: up = frontflip, down = backflip. Keys held from the
         // approach (tucking, braking) don't count until released once.
@@ -314,10 +350,10 @@ export class Player {
         const eff = this.body.effects;
         const tol = eff.landTolerance;
 
-        // How far the board is from pointing along the direction of travel.
-        const f = this.forward(this._b);
-        const hv = Math.hypot(vt.x, vt.z) || 1;
-        const cos = (f.x * vt.x + f.z * vt.z) / hv;
+        // How far the board is from pointing along the direction of travel,
+        // with the board laid onto the slope (matters on steep walls).
+        const f = this.forward(this._b).applyQuaternion(this._q3.setFromUnitVectors(UP, n));
+        const cos = vtSpeed > 1e-3 ? f.dot(vt) / vtSpeed : 0;
         const misalign = Math.acos(Math.min(1, Math.abs(cos)));
         const switched = cos < 0;
         const stillGrabbing = Math.max(this.rider.pose.lGrab, this.rider.pose.rGrab) > 0.45;
@@ -386,7 +422,7 @@ export class Player {
             for (const g of grabs) pts += 400 + Math.min(g.hold, 2.5) * 450 + g.tweak * 900;
             if (new Set(grabs.map(g => g.type)).size > 1) pts *= 1.25;
         } else if (!parts.length) {
-            parts.push(this.maxHeight > 6 ? 'Big Air' : 'Straight Air');
+            parts.push(this.takeoff?.qp ? 'Air to Fakie' : this.maxHeight > 6 ? 'Big Air' : 'Straight Air');
         }
         const mult = quality === 'clean' ? 1.5 : quality === 'sketchy' ? 0.6 : 0.8;
         return { name: parts.join(' '), points: Math.round(pts * mult / 10) * 10, mult };
@@ -396,7 +432,13 @@ export class Player {
 
     checkRail() {
         if (this.railCooldown > 0) return;
-        const r = this.course.rail;
+        for (const r of this.course.rails) {
+            this.checkOneRail(r);
+            if (this.state === 'rail' || this.state === 'crashed') return;
+        }
+    }
+
+    checkOneRail(r) {
         const rel = this._a.subVectors(this.pos, r.a);
         const t = rel.dot(r.dir) / r.len;
         if (t < 0 || t > 1) return;
@@ -404,13 +446,12 @@ export class Player {
         const lateral = Math.hypot(this.pos.x - on.x, this.pos.z - on.z);
         const dy = this.pos.y - on.y;
         // Generous catch when coming down onto it, like SSX's rail magnet.
-        if (this.state === 'air' && lateral < 0.6 && dy > -0.25 && dy < 1.2 && this.vel.y < 0.5) this.startRail(t);
+        if (this.state === 'air' && lateral < 0.6 && dy > -0.25 && dy < 1.2 && this.vel.y < 0.5) this.startRail(r, t);
         // Riding into it at snow level takes your legs out.
         else if (this.state === 'ride' && lateral < 0.3 && dy < -0.25 && dy > -1.2) this.startCrash('rail', this.speed * 0.6 + 3);
     }
 
-    startRail(t) {
-        const r = this.course.rail;
+    startRail(r, t) {
         this.endGrab();
         const railYaw = Math.atan2(-r.dir.x, -r.dir.z);
         const along = Math.abs(Math.cos(wrapAngle(this.yaw - railYaw)));
@@ -420,13 +461,13 @@ export class Player {
         const options = [railYaw + offset, railYaw + offset + Math.PI];
         this.yaw = options.reduce((a, b) => Math.abs(wrapAngle(b - this.yaw)) < Math.abs(wrapAngle(a - this.yaw)) ? b : a);
         this.state = 'rail';
-        this.rail = { t, type, speed: Math.max(3, this.vel.dot(r.dir)), dist: 0, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
+        this.rail = { r, t, type, speed: Math.max(3, this.vel.dot(r.dir)), dist: 0, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
         this.charge = 0;
         this.events.onRailStart?.(this);
     }
 
     stepRail(h, input, eff) {
-        const r = this.course.rail, rail = this.rail;
+        const rail = this.rail, r = rail.r;
         const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         rail.speed += (-G * r.dir.y - 0.06 * G - DRAG * rail.speed * rail.speed) * h;
         rail.speed = Math.max(1.5, rail.speed);
@@ -491,7 +532,9 @@ export class Player {
     getUp() {
         const s = Math.min(S_MAX - 45, Math.max(BOUNDS.sMin + 5, this.s));
         const edge = COURSE_HALF_WIDTH - 2;
-        const x = Math.min(edge, Math.max(-edge, this.pos.x));
+        let x = Math.min(edge, Math.max(-edge, this.pos.x));
+        // Not halfway up the quarter pipe wall: at its foot.
+        if (s > QP.s0 && s < QP.s1) x = Math.max(x, QP.x0 + 1);
         this.reset(s, x);
     }
 
@@ -520,7 +563,7 @@ export class Player {
             this.returnToTrail();
             return;
         }
-        this.offTrail = x > COURSE_HALF_WIDTH + 2;
+        this.offTrail = x > COURSE_HALF_WIDTH + 2 && !this.inQP;
         this.offTrailT = this.offTrail ? this.offTrailT + dt : 0;
         if (this.offTrailT > BEAR_GRACE && Math.random() < dt * BEAR_RATE) {
             // A bear comes out of the trees on the far side, ahead of you.
@@ -545,6 +588,7 @@ export class Player {
         this.flip = this.flipVel = this.spin = this.spinVel = 0;
         this.layout = 0;
         this.charge = 0;
+        this.qpAir = null;
         this.offTrail = false;
         this.offTrailT = 0;
         this.events.onReturned?.(this);
@@ -667,7 +711,7 @@ export class Player {
         const yawQ = this._q.setFromAxisAngle(UP, this.yaw);
 
         if (this.state === 'rail') {
-            const dir = this.course.rail.dir;
+            const dir = this.rail.r.dir;
             const railUp = this._a.copy(UP).addScaledVector(dir, -dir.y).normalize();
             root.quaternion.setFromUnitVectors(UP, railUp).multiply(yawQ)
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.rail.balance * 0.45))
@@ -684,13 +728,18 @@ export class Player {
             const hv = Math.hypot(this.vel.x, this.vel.z) || 1;
             const f = this.forward(this._a);
             const along = (f.x * this.vel.x + f.z * this.vel.z) / hv;
-            const pitch = Math.atan2(this.vel.y, hv) * 0.7 * along;
+            const qa = this.qpAir;
+            const pitch = qa ? 0 : Math.atan2(this.vel.y, hv) * 0.7 * along;
+            // Quarter pipe air: start laid back against the wall, come upright
+            // at the top, lean back into the wall to land.
+            const k = qa ? 0.3 + 0.7 * Math.min(1, Math.abs(this.vel.y) / qa.vy0) : 0;
+            const wallTilt = this._q3.setFromUnitVectors(UP, this._c.copy(UP).lerp(qa ? qa.n : UP, k).normalize());
             // A fully tweaked method lays the whole body out sideways, back
             // toward the heel side, board heading overhead.
             const g = this.grab;
             const layoutTarget = g.held && g.type === 'method' ? this.tweakAmount(eff) * 0.3 : 0;
             this.layout = (this.layout || 0) + (layoutTarget - (this.layout || 0)) * Math.min(1, 6 * dt);
-            root.quaternion.copy(yawQ)
+            root.quaternion.copy(wallTilt).multiply(yawQ)
                 .multiply(this._q2.setFromAxisAngle(X_AXIS, this.flip))
                 .multiply(this._q2.setFromAxisAngle(X_AXIS, pitch))
                 .multiply(this._q2.setFromAxisAngle(UP, flip))
