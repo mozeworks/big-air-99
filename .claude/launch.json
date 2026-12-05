@@ -3,7 +3,8 @@
   "configurations": [
     {
       "name": "snowboard",
-      "url": "http://localhost:8090",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["tools/serve.py"],
       "port": 8090
     }
   ]

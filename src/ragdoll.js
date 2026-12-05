@@ -194,12 +194,21 @@ export class Ragdoll {
         const hFwd = new THREE.Vector3().crossVectors(hUp, hLat);
         this._setQ(pose.headQ, this.lastQ.head, hFwd, hUp, hLat);
 
-        // Board: long axis between the feet; its toe edge faces where the torso faces.
+        // Board: long axis between the feet; the binding side faces the hips,
+        // since the legs come up out of the bindings (the torso can face any
+        // way in a tumble, so aiming the toe edge at it could flip the board
+        // base-up onto the rider's feet).
         const bz = new THREE.Vector3().subVectors(L[FR], L[FL]).normalize();
-        const bx = fwd.clone().addScaledVector(bz, -fwd.dot(bz));
-        if (bx.lengthSq() < 1e-4) bx.copy(up).addScaledVector(bz, -up.dot(bz));
-        bx.normalize();
-        const by = new THREE.Vector3().crossVectors(bz, bx);
+        const footMid = this._c.addVectors(L[FL], L[FR]).multiplyScalar(0.5);
+        const by = new THREE.Vector3().subVectors(hipMid, footMid);
+        by.addScaledVector(bz, -by.dot(bz));
+        if (by.lengthSq() < 1e-4) {
+            // Legs lined up with the board (rare): fall back to the torso's facing.
+            const tx = fwd.clone().addScaledVector(bz, -fwd.dot(bz)).normalize();
+            by.crossVectors(bz, tx);
+        }
+        by.normalize();
+        const bx = new THREE.Vector3().crossVectors(by, bz);
         this._setQ(pose.boardQ, this.lastQ.board, bx, by, bz);
         const c = this._d.addVectors(L[FL], L[FR]).multiplyScalar(0.5).addScaledVector(by, -FOOT_UP);
         pose.board = [c.x, c.y, c.z];
