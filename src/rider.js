@@ -181,27 +181,32 @@ export const POSES = {
         lHand: [0, 0.7, -0.2], rHand: [-0.04, 1.86, 0.19],
         lGrab: 1, grabPt: [-0.13, 0.04, -0.38], knee: [1, 0.15, 0], kneeBoard: 1,
     },
-    // Classic indy (the first moment of the grab): board pulled up level in
-    // front, both knees tucked over the toes, back hand on the toe edge just in
+    // Classic indy (the first moment of the grab): compact, board level under
+    // him, both knees tucked over the toes and the torso folded down over them
+    // (knees in front of the chest, never through it), back hand on the toe edge just in
     // front of the back boot (arm outside the back leg, wrapping the ankle),
     // front arm pointing out over the nose. Holding the
-    // grab bones it out into indyTweak. Solved with tools/solve-pose.mjs.
+    // grab bones it out into indyTweak. Hips and knees stay on the topsheet
+    // side all the way through the blend (the old pair had the hips below the
+    // deck, so the back knee ran through the board and then flipped).
+    // Solved with tools/solve-pose.mjs.
     indyGrab: {
-        hip: [0.02, 0.86, 0], torso: [0.05, 0, -0.21], twist: 0.02, head: [0, 0.3, -0.35],
-        board: [0.25, 0.95, -0.25], boardRot: [-0.18, 0.18, -0.17],
-        lHand: [0.32, 1.46, -0.69], rHand: [0.3, 0.6, 0.1],
+        hip: [0.02, 0.86, 0], torso: [0.09, 0, -0.93], twist: 0.58, head: [0, 0.3, -0.35],
+        board: [0.15, 0.33, 0.01], boardRot: [-0.22, 0.83, 0.22],
+        lHand: [0.55, 1.39, -0.69], rHand: [0.3, 0.6, 0.1],
         rGrab: 1, rGrabPt: [0.13, 0.04, 0.19], knee: [1, 0.35, 0], kneeBoard: 1,
     },
-    // Boned indy (reference: textbook 90s indy): front leg straight (~95%)
-    // poking the nose out and up, back knee bent up, back hand on the toe edge
-    // just in front of the back boot — the arm comes down OUTSIDE the back leg
-    // and wraps around the ankle, never between the knees — torso upright, front arm slung back
-    // toward the tail to counter, head turned down spotting the landing.
-    // Solved with tools/solve-pose.mjs.
+    // Tweaked indy (2026-12-05, four regular-stance refs): board pulled up
+    // nose high (~42°), front knee bent up toward the chest, back leg longer
+    // pushing the tail down, back hand on the toe edge just in front of the
+    // back boot (arm outside the back leg, never between the knees), torso
+    // fairly upright, free arm flung up and back to the sky. Every frame of
+    // the blend from indyGrab keeps both knees over the toes, above the deck
+    // and clear of the chest. Solved with tools/solve-pose.mjs.
     indyTweak: {
-        hip: [0.04, 0.95, 0.06], torso: [0.1, 0, -0.56], twist: 0.32, head: [0.1, 0.6, -0.3],
-        board: [0.55, 0.59, 0.28], boardRot: [-0.78, -0.59, -0.49],
-        lHand: [0.26, 1.45, -0.71], rHand: [0.3, 0.6, 0.1],
+        hip: [0.04, 0.95, 0.06], torso: [0.21, 0, -0.53], twist: 0.15, head: [0.1, 0.6, -0.3],
+        board: [0.32, 0.83, 0.56], boardRot: [-1.13, 2.26, -0.15],
+        lHand: [0.36, 2.01, -0.08], rHand: [0.3, 0.6, 0.1],
         rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.3, 0], kneeBoard: 1, rElbow: [0.8, -0.5, 0.3],
     },
     // Back hand reaches behind the back leg to the heel edge.

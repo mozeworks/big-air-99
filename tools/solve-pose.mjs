@@ -49,9 +49,16 @@ function measure(x, cfg) {
     const fSh = tp([0, SPINE - 0.06, -0.2]), bSh = tp([0, SPINE - 0.06, 0.2]);
     const pole = norm(app(B, cfg.knee));                     // kneeBoard: knees over the toes
     const fKnee = ik(fHip, fFoot, THIGH, SHIN, pole), bKnee = ik(bHip, bFoot, THIGH, SHIN, pole);
+    const deckUp = app(B, [0, 1, 0]);
     const leg = (h, k, f) => {
         const thigh = norm(sub(k, h)), shin = norm(sub(f, k));
+        // How far the pole sits off the hip->foot line: near 0 the knee has no
+        // stable side to bend to and flips through the board mid-blend.
+        const hf = norm(sub(f, h));
         return {
+            hipDeck: dot(sub(h, f), deckUp),                                // hip on the topsheet side, never through the board
+            kneeDeck: dot(sub(k, f), deckUp),                               // knee above the topsheet
+            poleOff: len(sub(pole, scale(hf, dot(pole, hf)))),
             ext: len(sub(f, h)) / (THIGH + SHIN),
             bend: Math.acos(Math.max(-1, Math.min(1, dot(thigh, shin)))),   // 0 = straight
             overToes: dot(sub(k, scale(add(h, f), 0.5)), pole),             // knee out over the toes
@@ -72,9 +79,22 @@ function measure(x, cfg) {
     const localZ = v => app(Bt, sub(v, [bx, by, bz]))[2];
     const elbowZ = localZ(elbow), foreZ = localZ(scale(add(elbow, grab), 0.5)), backKneeZ = localZ(bKnee);
     const center = [bx, by, bz], chest = tp([0, SPINE * 0.6, 0]);
+    // Knee clearance from the torso: signed distance (in the torso frame) from
+    // the knee and lower thigh to the jacket + pelvis box, minus the baggy
+    // pant radius. < 0 = the knee is inside the chest.
+    const Tt = T[0].map((_, i) => T.map(r => r[i]));
+    const boxSd = (p, lo, hi) => {
+        const l = app(Tt, sub(p, hip));
+        const q = l.map((v, i) => Math.abs(v - (lo[i] + hi[i]) / 2) - (hi[i] - lo[i]) / 2);
+        return len(q.map(v => Math.max(v, 0))) + Math.min(Math.max(...q), 0);
+    };
+    const kneeTorso = Math.min(...[[fHip, fKnee], [bHip, bKnee]].flatMap(([h, k]) => [
+        boxSd(k, [-0.12, -0.1, -0.18], [0.12, SPINE, 0.18]) - 0.13,           // knee cap (r 0.125)
+        boxSd(add(h, scale(sub(k, h), 0.7)), [-0.12, 0.1, -0.18], [0.12, SPINE, 0.18]) - 0.11, // lower thigh vs chest
+    ]));
     return {
         f: leg(fHip, fKnee, fFoot), b: leg(bHip, bKnee, bFoot),
-        reach: len(sub(grab, sh)) / ARM, armClear, elbowZ, foreZ, backKneeZ, hipToTail, elbowP: elbow,
+        reach: len(sub(grab, sh)) / ARM, armClear, kneeTorso, elbowZ, foreZ, backKneeZ, hipToTail, elbowP: elbow,
         backKneeUp: bKnee[1] - hip[1],                                          // + = back knee pulled up toward the chest
         boardUpX: app(B, [0, 1, 0])[0],                                         // + = topsheet turned toward the toe side
         // Grab arm in front of (toe side of) the back knee, not between the legs.
@@ -92,6 +112,28 @@ function measure(x, cfg) {
 
 const sq = v => v * v, over = (v, lim) => Math.max(0, v - lim), under = (v, lim) => Math.max(0, lim - v);
 const D = Math.PI / 180;
+
+// Both legs stay on the topsheet side of the board: hips above the deck,
+// knees above the deck, and the knee pole well off the hip->foot line so the
+// knee can't flip; and the knees stay out of the chest. Without this the IK happily runs legs through the board.
+const legsSafe = (m, hipMin, kneeMin) => ['f', 'b'].reduce((c, k) => c
+    + 3000 * sq(under(m[k].hipDeck, hipMin)) + 3000 * sq(under(m[k].kneeDeck, kneeMin))
+    + 800 * sq(under(m[k].poleOff, 0.4)), 0)
+    + 3000 * sq(under(m.kneeTorso, 0.02));                                    // knees never inside the chest
+
+// The grab blends linearly from one pose to the other (rider.js blendPose),
+// so check the in-between frames too, not just the two ends.
+function pathCost(x, cfg, from) {
+    let c = 0;
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+        const xt = x.map((v, i) => from.x[i] + (v - from.x[i]) * t);
+        const hip = from.hip.map((v, i) => v + (cfg.hip[i] - v) * t);
+        const m = measure(xt, { ...cfg, hip });
+        c += legsSafe(m, 0.15, 0.08)
+            + 4000 * sq(under(m.f.overToes, 0.02)) + 4000 * sq(under(m.b.overToes, 0.02));
+    }
+    return c;
+}
 
 function stiffy({ ext, tilt, noseUp, high, arch, armUp, fwd }) {
     return {
@@ -140,43 +182,49 @@ const CONFIGS = {
     // feet, upright torso, front arm pointing out toward the nose.
     indyGrab: {
         hip: [0.02, 0.86, 0], knee: [1, 0.35, 0], hand: 'back', grabPt: [0.13, 0.04, 0.19],
+        leanW: 30, twistW: 5, restarts: 40,                                   // stay square: no big lean toward the tail
         start: [0, 0, -0.2, 0.1, 0.4, 0, 0, 0, 0.2],
-        cost: m => 30 * sq(m.f.ext - 0.5) + 30 * sq(m.b.ext - 0.5)
+        cost: m => 300 * sq(m.f.ext - 0.55) + 300 * sq(m.b.ext - 0.5)
             + 4000 * sq(under(m.f.overToes, 0.08)) + 4000 * sq(under(m.b.overToes, 0.08))
             + 60 * sq(m.reach - 0.9) + 300 * sq(over(m.reach, 0.99))
             + 400 * sq(under(m.armClear, 0.08))
-            + 10 * sq(m.arch + 12 * D)                                          // slightly forward
-            + 8 * sq(m.boardTilt - 15 * D) + 6 * sq(m.noseUp + 8 * D)          // near level, nose a touch down
+            + 10 * sq(m.arch + 28 * D)                                          // leaning over the knees to reach
+            + 8 * sq(m.boardTilt - 15 * D) + 30 * sq(m.noseUp - 5 * D)          // near level, nose a touch up (never nose-down)
             + 20 * sq(under(m.boardFwd, 0.1))                                   // board out in front
             + 300 * sq(under(m.elbowZ, STANCE + 0.1)) + 300 * sq(under(m.foreZ, STANCE - 0.02)) // arm outside the back leg
-            + 30 * sq(under(m.clear, 0.3)),
+            + 30 * sq(under(m.clear, 0.3))
+            + legsSafe(m, 0.35, 0.25),                                          // compact: hips and knees well above the deck
         freeArm: () => norm([0.35, 0.25, -0.9]),                              // pointing out over the nose
         freeShoulder: m => m.fSh,
     },
-    // Boned indy (reference: textbook 90s indy, annotated by the user): front
-    // leg straight down to a pushed-down nose, back knee pulled up to the chest
-    // so the tail kicks up, back hand on the toe edge just in front of the back
-    // boot with the arm coming down in front of the bent back knee, free arm
-    // out to the side, torso upright, head down spotting the landing.
+    // Tweaked indy (2026-12-05: four regular-stance refs). What they share:
+    // the board pulled up NOSE HIGH (~45°, never nose-down), front knee bent
+    // up toward the chest, back leg longer pushing the tail down, back hand on
+    // the toe edge just in front of the back boot with the arm outside the
+    // back leg, torso fairly upright, free arm flung up and back to the sky.
     indyTweak: {
         hip: [0.04, 0.95, 0.06], knee: [1, 0.3, 0], hand: 'back', grabPt: [0.13, 0.04, 0.17],
+        leanW: 30, twistW: 5, restarts: 40,
         elbow: [0.8, -0.5, 0.3],                                              // grab arm bends out in front
-        start: [0, 0, 0, 0.25, 0.45, -0.1, -0.4, 0, 0.5],
-        cost: m => 80 * sq(m.f.ext - 0.97) + 30 * sq(m.b.ext - 0.5)
-            + 4000 * sq(under(m.f.overToes, 0.03)) + 4000 * sq(under(m.b.overToes, 0.08))
-            + 40 * sq(under(m.backKneeUp, -0.15))                               // back knee pulled up toward the chest
+        start: [0.09, 0.3, -0.5, 0.35, 0.55, 0.2, 0.5, 0.6, 0.5],
+        cost: m => 40 * sq(m.f.ext - 0.55) + 40 * sq(m.b.ext - 0.78)          // front knee up, back leg longer
+            + 4000 * sq(under(m.f.overToes, 0.05)) + 4000 * sq(under(m.b.overToes, 0.05))
             + 60 * sq(m.reach - 0.95) + 300 * sq(over(m.reach, 0.99))
             + 400 * sq(under(m.armClear, 0.08))
-            + 300 * sq(under(m.armInFront, 0.06))                               // arm in front of the back knee
-            + 15 * sq(m.noseUp + 35 * D)                                        // nose pushed down, tail up
-            + 20 * sq(under(m.boardUpX, 0.4))                                   // topsheet turned toward the camera
-            + 30 * sq(m.arch + 30 * D)                                          // leaning forward over the knee to reach
-            + 10 * sq(over(m.boardFwd, 0.4))
-            + 40 * sq(m.boardHigh + 0.4)                                        // legs hang down: board well below the hips
-            + 200 * sq(over(m.noseZ, -0.6))
+            + 300 * sq(under(m.armInFront, 0.06))                               // arm outside the back leg
+            + 40 * sq(m.noseUp - 45 * D)                                        // nose cranked up
+            + 10 * sq(m.boardTilt - 50 * D)
+            + 20 * sq(m.arch + 15 * D)                                          // close to upright
+            + 20 * sq(under(m.boardFwd, 0.25))                                  // board up beside / in front of the body
+            + 20 * sq(m.boardHigh + 0.3)                                        // low enough that the knees clear the chest
             + 30 * sq(under(m.clear, 0.3))
-            + 3 * sq(m.twist),
-        freeArm: m => norm(add(app(m.T, [0, 0, -1]), scale(m.fwd, 0.3))),     // out to the side over the nose
+            + 3 * sq(m.twist)
+            + legsSafe(m, 0.15, 0.08),
+        // Held from indyGrab: every in-between frame keeps the knees over the
+        // toes and above the deck (an old pair flipped the back knee through
+        // the board on the way out). Keep in sync with POSES.indyGrab.
+        pathFrom: { hip: [0.02, 0.86, 0], x: [0.09, 0.58, -0.93, 0.15, 0.33, 0.01, -0.22, 0.83, 0.22] },
+        freeArm: m => norm(add(add(m.up, scale(app(m.T, [0, 0, -1]), 0.35)), scale(m.fwd, -0.35))), // up and back to the sky
         freeShoulder: m => m.fSh,
     },
     // Stiffy (references: white-jacket rider, then pink-and-yellow 90s rider
@@ -193,12 +241,29 @@ const CONFIGS = {
 const name = process.argv[2];
 const cfg = CONFIGS[name];
 if (!cfg) { console.log('poses:', Object.keys(CONFIGS).join(', ')); process.exit(1); }
-const cost = x => cfg.cost(measure(x, cfg)) + 6 * sq(x[0]) + 0.5 * sq(x[1]) + 0.3 * sq(x[7]);
+// The rig blends raw Euler angles, so a tweak whose board angles are far from
+// its grab's (even if the orientation is equivalent) spins the board mid-blend.
+const eulerStay = x => cfg.pathFrom ? 2 * [6, 7, 8].reduce((c, i) => c + sq(x[i] - cfg.pathFrom.x[i]), 0) : 0;
+const cost = x => cfg.cost(measure(x, cfg)) + (cfg.pathFrom ? pathCost(x, cfg, cfg.pathFrom) : 0) + eulerStay(x) + (cfg.leanW ?? 6) * sq(x[0]) + (cfg.twistW ?? 0.5) * sq(x[1]) + 0.3 * sq(x[7]);
+
+// --eval tx,twist,tz,bx,by,bz,brx,bry,brz : measure a pose instead of solving.
+const evalArg = process.argv.indexOf('--eval');
+if (evalArg > 0) {
+    const x = process.argv[evalArg + 1].split(',').map(Number), m = measure(x, cfg);
+    console.log('pose', cfg.cost(m).toFixed(3), 'path', cfg.pathFrom ? pathCost(x, cfg, cfg.pathFrom).toFixed(3) : '-', 'euler', eulerStay(x).toFixed(3));
+    console.log('cost', cost(x).toFixed(3), 'kneeTorso', m.kneeTorso.toFixed(3), 'reach', m.reach.toFixed(2),
+        'f', m.f.ext.toFixed(2), 'b', m.b.ext.toFixed(2), 'noseUp', deg(m.noseUp), 'arch', deg(m.arch));
+    process.exit(0);
+}
 
 let seed = 11; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 let best = cfg.start.slice(), bestC = cost(best);
-for (let restart = 0; restart < 12; restart++) {
-    let cur = restart ? best.map(v => v + (rand() - 0.5) * 0.8) : best.slice(), curC = cost(cur);
+// Restarts: half near the best so far, half wide from the start guess, so a
+// bad basin (e.g. leaning the whole torso away from a knee) can be escaped.
+const restarts = cfg.restarts ?? 12;
+for (let restart = 0; restart < restarts; restart++) {
+    const wide = cfg.restarts && restart % 2;
+    let cur = !restart ? best.slice() : (wide ? cfg.start : best).map(v => v + (rand() - 0.5) * (wide ? 1.6 : 0.8)), curC = cost(cur);
     for (let it = 0; it < 100000; it++) {
         const step = 0.2 * (1 - it / 100000) ** 2 + 0.002;
         const cand = cur.map(v => v + (rand() - 0.5) * step);
@@ -217,6 +282,8 @@ console.log({
     grabReach: m.reach.toFixed(2), armClear: m.armClear.toFixed(2), hipToTail: m.hipToTail.toFixed(2), elbowZ: m.elbowZ.toFixed(2), forearmZ: m.foreZ.toFixed(2), backKneeZ: m.backKneeZ.toFixed(2),
     arch: deg(m.arch) + '°', boardTilt: deg(m.boardTilt) + '°', noseUp: deg(m.noseUp) + '°',
     boardFwd: m.boardFwd.toFixed(2), boardHigh: m.boardHigh.toFixed(2),
+    kneeTorso: m.kneeTorso.toFixed(2),
+    aboveDeck: ['f', 'b'].map(k => `${k} hip ${m[k].hipDeck.toFixed(2)} knee ${m[k].kneeDeck.toFixed(2)} pole ${m[k].poleOff.toFixed(2)}`).join(' | '),
 });
 const hand = add(cfg.freeShoulder(m), scale(cfg.freeArm(m), ARM * 0.97));
 const pose = {
