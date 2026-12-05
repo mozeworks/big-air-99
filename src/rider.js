@@ -205,18 +205,25 @@ export const POSES = {
         lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
         rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0.6, -0.2], rElbow: [0.3, -0.5, 1],
     },
-    // Back hand reaches behind the back leg to the heel edge.
-    stalefishGrab: {
-        hip: [0.06, 0.84, 0], torso: [0, -0.35, 0.1], head: [0, 1.0, -0.4],
-        board: [-0.16, 0.5, 0], boardRot: [0, 0, -0.5],
-        lHand: [0.3, 1.4, -0.7], rHand: [-0.2, 0.7, 0.3],
-        rGrab: 1, rGrabPt: [-0.13, 0.04, 0.1], knee: [1, -0.1, 0],
+    // Tail grab (replaced the stalefish on K, 2026-12-05): back hand clamps
+    // the very tip of the tail, thumb on top and fingers under (the grab point
+    // sits right at the tip edge, arm coming in from above and along the
+    // board, never through it), knees bent over the toes, leaning a little toward the tail to
+    // reach it, front arm out over the nose. Posed against the live rig in
+    // the ?pose viewer (hand on the tail, knees clear of deck, chest and arm).
+    tailGrab: {
+        hip: [0.02, 0.86, 0], torso: [0.5, 0, -0.43], twist: -0.01, head: [0, 0.3, -0.3],
+        board: [0.37, 0.43, 0.01], boardRot: [-0.12, -0.14, -0.1],
+        lHand: [0.3, 1.5, -0.75], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
     },
-    stalefishTweak: {
-        hip: [0.1, 0.86, -0.02], torso: [0.1, -0.5, 0.25], head: [0, 1.1, -0.35],
-        board: [-0.32, 0.8, 0.06], boardRot: [-0.35, -0.1, -1.1],
-        lHand: [0.45, 1.6, -0.8], rHand: [-0.2, 0.7, 0.3],
-        rGrab: 1, rGrabPt: [-0.13, 0.04, 0.12], knee: [0.7, -0.8, 0],
+    // Held: the board twists ~45° back (tail swung behind him, nose out in
+    // front), not cranked further; front arm lifts a little.
+    tailTweak: {
+        hip: [0.02, 0.86, 0], torso: [0.66, 0, -0.29], twist: -0.25, head: [0, 0.3, -0.3],
+        board: [0.27, 0.46, 0.27], boardRot: [-0.21, -0.76, -0.31],
+        lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
     },
     // Stiffy (reference: 90s rider in pink and neon yellow): both legs locked
     // straight out in front, heels pushing down and the toe edge pulled up
@@ -272,7 +279,7 @@ for (const p of Object.values(POSES)) {
 export const GRABS = {
     method: ['methodGrab', 'methodTweak'],
     indy: ['indyGrab', 'indyTweak'],
-    stalefish: ['stalefishGrab', 'stalefishTweak'],
+    tail: ['tailGrab', 'tailTweak'],
     stiffy: ['stiffyGrab', 'stiffyTweak'],
 };
 

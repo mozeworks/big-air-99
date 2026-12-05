@@ -17,12 +17,12 @@ browser caching, so edits show up on a normal reload.)
 |---|---|
 | `/` | Play |
 | `/?demo` | Autopilot runs the whole course: method off the kicker, speed-checks the step-down, drops the cliff |
-| `/?demo=indy` · `stalefish` · `stiffy` | Same, with a different grab |
+| `/?demo=indy` · `tail` · `stiffy` | Same, with a different grab |
 | `/?demo=flip` / `badflip` | Backflip method / an under-rotated one (watch it get hurt) |
 | `/?demo=rail` | Takes the rail first |
 | `/?demo=chute` | Takes the chute instead of the cliff |
 | `/?demo=late` | Holds the grab into the landing |
-| `/?pose=methodTweak` | Turntable of a rider pose (`ride`, `tuck`, `air`, `flipTuck`, `slide`, `crash`, or a grab name — `method`, `indy`, `stalefish`, `stiffy` — to animate it) |
+| `/?pose=methodTweak` | Turntable of a rider pose (`ride`, `tuck`, `air`, `flipTuck`, `slide`, `crash`, or a grab name — `method`, `indy`, `tail`, `stiffy` — to animate it) |
 
 ## The course
 
@@ -53,7 +53,7 @@ Every so often (30-90 s apart) a snow flurry blows through for 4-8 seconds. `/?f
 | W | Drop in / tuck | Frontflip | |
 | S | Brake | Backflip | |
 | Space | Hold to load, release to ollie | | Release to pop off |
-| H / J / K / L | | Method / indy / stalefish / stiffy. Hold to tweak, switch keys to combo — **let go before you land** | |
+| H / J / K / L | | Method / indy / tail grab / stiffy. Hold to tweak, switch keys to combo — **let go before you land** | |
 | Backspace | Restart | | |
 | C / V / M / F | Photo cam / retro pixels / mute / call a snow flurry | | |
 | G | Switch stance (start screen): goofy is default | | |
