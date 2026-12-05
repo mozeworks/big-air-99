@@ -181,33 +181,29 @@ export const POSES = {
         lHand: [0, 0.7, -0.2], rHand: [-0.04, 1.86, 0.19],
         lGrab: 1, grabPt: [-0.13, 0.04, -0.38], knee: [1, 0.15, 0], kneeBoard: 1,
     },
-    // Classic indy (the first moment of the grab): compact, board level under
-    // him, both knees tucked over the toes and the torso folded down over them
-    // (knees in front of the chest, never through it), back hand on the toe edge just in
-    // front of the back boot (arm outside the back leg, wrapping the ankle),
-    // front arm pointing out over the nose. Holding the
-    // grab bones it out into indyTweak. Hips and knees stay on the topsheet
-    // side all the way through the blend (the old pair had the hips below the
-    // deck, so the back knee ran through the board and then flipped).
-    // Solved with tools/solve-pose.mjs.
+    // Indy, rebuilt simple (2026-12-05, after the cranked versions looked
+    // bad): a plain classic indy close to the air pose. Board level under the
+    // feet, both knees bent over the toes, front knee splayed toward the nose
+    // so the chest can fold down to the board without hitting it, back hand
+    // on the toe edge just in front of the back boot with the arm coming down
+    // OUTSIDE the back leg, front arm out over the nose. Knees stay above the
+    // deck and clear of the chest. Hand-posed in the ?pose viewer.
     indyGrab: {
-        hip: [0.02, 0.86, 0], torso: [0.09, 0, -0.93], twist: 0.58, head: [0, 0.3, -0.35],
-        board: [0.15, 0.33, 0.01], boardRot: [-0.22, 0.83, 0.22],
-        lHand: [0.55, 1.39, -0.69], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0.13, 0.04, 0.19], knee: [1, 0.35, 0], kneeBoard: 1,
+        hip: [0.02, 0.86, 0], torso: [0.25, 0, -0.6], twist: 0.4, head: [0, 0.3, -0.3],
+        board: [0.15, 0.5, 0.08], boardRot: [0.1, 0, 0.25],
+        lHand: [0.35, 1.35, -0.75], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0.6, -0.2], rElbow: [0.3, -0.5, 1],
     },
-    // Tweaked indy (2026-12-05, four regular-stance refs): board pulled up
-    // nose high (~42°), front knee bent up toward the chest, back leg longer
-    // pushing the tail down, back hand on the toe edge just in front of the
-    // back boot (arm outside the back leg, never between the knees), torso
-    // fairly upright, free arm flung up and back to the sky. Every frame of
-    // the blend from indyGrab keeps both knees over the toes, above the deck
-    // and clear of the chest. Solved with tools/solve-pose.mjs.
+    // Held: front leg boned out straight (~94%), pushing the board down and
+    // out below him (nose ~6° down), back knee still bent with the arm around
+    // the outside. To reach the board he leans toward the tail and twists into
+    // the grab hand; front arm lifts. Found with a search in the ?pose viewer
+    // against the live rig (hand on board, knees clear of deck and chest).
     indyTweak: {
-        hip: [0.04, 0.95, 0.06], torso: [0.21, 0, -0.53], twist: 0.15, head: [0.1, 0.6, -0.3],
-        board: [0.32, 0.83, 0.56], boardRot: [-1.13, 2.26, -0.15],
-        lHand: [0.36, 2.01, -0.08], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.3, 0], kneeBoard: 1, rElbow: [0.8, -0.5, 0.3],
+        hip: [0.02, 0.86, 0], torso: [0.42, 0, -0.76], twist: 0.88, head: [0, 0.3, -0.3],
+        board: [0.61, 0.4, -0.18], boardRot: [-0.1, -0.16, 0.65],
+        lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0.6, -0.2], rElbow: [0.3, -0.5, 1],
     },
     // Back hand reaches behind the back leg to the heel edge.
     stalefishGrab: {
@@ -263,7 +259,7 @@ export const POSES = {
 };
 
 // Every pose gets every key so poses can be blended into each other.
-const POSE_DEFAULTS = { lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0,
+const POSE_DEFAULTS = { lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
     lElbow: [-0.2, -1, -0.5], rElbow: [-0.2, -1, 0.5],
     // Ragdoll: when rag > 0.5 the torso / head / board orientations come from
     // these quaternions [x, y, z, w] instead of the Euler angles (see ragdoll.js).
@@ -500,10 +496,17 @@ export class Rider {
         // Or (kneeBoard = 1) along the board's toe edge: the feet are strapped
         // in, so knees track over the toes however the board is cranked.
         if (p.kneeBoard > 0) pole.lerp(tmp.set(p.knee[0], p.knee[1], p.knee[2]).normalize().applyQuaternion(this.board.quaternion), p.kneeBoard).normalize();
+        // kneeSplay [front, back] spreads a knee along the board (front knee
+        // toward the nose, back knee toward the tail) so a deep tuck folds the
+        // chest down between them instead of through them.
+        const legPole = this._v[13];
         for (const [sideZ, thigh, shin, kneeCap] of [[-1, this.parts.lThigh, this.parts.lShin, this.lKnee], [1, this.parts.rThigh, this.parts.rShin, this.rKnee]]) {
+            legPole.copy(pole);
+            const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
+            if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
             const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(tq).add(hip);
             foot.set(0, 0.12, STANCE * sideZ).applyMatrix4(this.board.matrix);
-            solveIK(j, foot, THIGH, SHIN, pole, knee, jEnd);
+            solveIK(j, foot, THIGH, SHIN, legPole, knee, jEnd);
             placeLimb(thigh, j, knee);
             placeLimb(shin, knee, jEnd);
             kneeCap.position.copy(knee);
