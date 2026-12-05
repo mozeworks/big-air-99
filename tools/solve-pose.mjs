@@ -93,6 +93,28 @@ function measure(x, cfg) {
 const sq = v => v * v, over = (v, lim) => Math.max(0, v - lim), under = (v, lim) => Math.max(0, lim - v);
 const D = Math.PI / 180;
 
+function stiffy({ ext, tilt, noseUp, high, arch, armUp, fwd }) {
+    return {
+        hip: [0.02, 0.98, 0], knee: [1, 0.2, 0], hand: 'front', grabPt: [0.13, 0.04, -0.1],
+        elbow: [0.6, -0.4, -0.7],                                             // grab elbow bows out over the nose side
+        start: [0, 0, -0.4, 0.6, 0.9, -0.2, 0.6, 0, 1.2],
+        cost: m => 400 * sq(m.f.ext - ext) + 400 * sq(m.b.ext - ext)          // both legs straight
+            + 4000 * sq(under(m.f.overToes, 0.01)) + 4000 * sq(under(m.b.overToes, 0.01))
+            + 60 * sq(m.reach - 0.95) + 300 * sq(over(m.reach, 0.99))
+            + 400 * sq(under(m.armClear, 0.07))
+            + 30 * sq(m.boardTilt - tilt * D)                                   // heels push down, toe edge pulled up:
+            + 200 * sq(over(m.boardUpX, -0.5))                                  // topsheet turned toward the rider, base out
+            + 20 * sq(m.noseUp - noseUp * D)                                    // nose up
+            + 30 * sq(under(m.boardFwd, fwd))                                   // legs straight out in front
+            + 30 * sq(m.boardHigh - high)
+            + 30 * sq(m.arch - arch * D)                                        // leaning in to reach the toe edge
+            + 30 * sq(under(m.clear, 0.3))
+            + 3 * sq(m.twist),
+        freeArm: m => norm(add(add(app(m.T, [0, 0, 1]), scale(m.fwd, -0.3)), scale(m.up, armUp))), // flung up and back
+        freeShoulder: m => m.bSh,
+    };
+}
+
 const CONFIGS = {
     // Method in full extension (reference: regular rider, orange jacket):
     // one long line from fingertips to feet — torso fairly upright, both legs
@@ -157,6 +179,15 @@ const CONFIGS = {
         freeArm: m => norm(add(app(m.T, [0, 0, -1]), scale(m.fwd, 0.3))),     // out to the side over the nose
         freeShoulder: m => m.fSh,
     },
+    // Stiffy (references: white-jacket rider, then pink-and-yellow 90s rider
+    // the user picked as the look): both legs locked straight out in front,
+    // heels pushing down and the toe edge pulled up toward the chest, so the
+    // board rolls up on edge, base out, nose high; front hand on the toe edge
+    // by the front binding; back arm flung up and back to counter.
+    stiffyGrab: stiffy({ ext: 0.95, tilt: 60, noseUp: 25, high: -0.25, arch: -30, armUp: 1.2, fwd: 0.5 }),
+    // Held: legs locked dead straight, board yanked further up on edge.
+    stiffyTweak: stiffy({ ext: 0.985, tilt: 78, noseUp: 35, high: -0.15, arch: -30, armUp: 2, fwd: 0.55 }),
+
 };
 
 const name = process.argv[2];

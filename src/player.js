@@ -29,8 +29,8 @@ const DEG = Math.PI / 180;
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const GRAB_KEYS = ['method', 'indy', 'stalefish', 'japan'];
-const GRAB_NAMES = { method: 'Method', indy: 'Indy', stalefish: 'Stalefish', japan: 'Japan' };
+const GRAB_KEYS = ['method', 'indy', 'stalefish', 'stiffy'];
+const GRAB_NAMES = { method: 'Method', indy: 'Indy', stalefish: 'Stalefish', stiffy: 'Stiffy' };
 // Bears off-trail: seconds of grace, then chance per second.
 const BEAR_GRACE = 2, BEAR_RATE = 0.12;
 const NO_INPUT = { left: false, right: false, up: false, down: false, jump: false };

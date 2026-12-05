@@ -166,19 +166,23 @@ export const POSES = {
         lHand: [0.45, 1.6, -0.8], rHand: [-0.2, 0.7, 0.3],
         rGrab: 1, rGrabPt: [-0.13, 0.04, 0.12], knee: [0.7, -0.8, 0],
     },
-    // Front hand grabs the toe edge in front of the front foot, front knee
-    // driven down, and the board yanked up behind your back, nose high.
-    japanGrab: {
-        hip: [0.06, 0.84, 0], torso: [0, 0.4, -0.3], head: [0, 0.8, -0.5],
-        board: [-0.1, 0.5, 0], boardRot: [0.35, 0, -0.3],
-        lHand: [0.3, 0.6, -0.4], rHand: [0.0, 1.5, 0.75],
-        lGrab: 1, grabPt: [0.13, 0.04, -0.38], knee: [1, -0.4, 0],
+    // Stiffy (reference: 90s rider in pink and neon yellow): both legs locked
+    // straight out in front, heels pushing down and the toe edge pulled up
+    // toward the chest, so the board rolls up on edge, base out, nose high.
+    // Front hand on the toe edge by the front binding, back arm flung up and
+    // back to counter. Solved with tools/solve-pose.mjs.
+    stiffyGrab: {
+        hip: [0.02, 0.98, 0], torso: [-0.3, 0, -0.59], twist: -0.2, head: [0, 0.4, 0.25],
+        board: [0.65, 0.8, -0.68], boardRot: [0.49, 0.39, 0.81],
+        lHand: [0.6, 0.9, -0.5], rHand: [0.41, 1.99, 0.26],
+        lGrab: 1, grabPt: [0.13, 0.04, -0.1], knee: [1, 0.2, 0], kneeBoard: 1, lElbow: [0.6, -0.4, -0.7],
     },
-    japanTweak: {
-        hip: [0.12, 0.84, 0], torso: [0, 0.5, -0.2], head: [0, 0.7, -0.6],
-        board: [-0.32, 0.86, 0.05], boardRot: [1.05, 0.25, -0.75],
-        lHand: [0.3, 0.6, -0.4], rHand: [-0.15, 1.85, 0.65],
-        lGrab: 1, grabPt: [0.13, 0.04, -0.36], knee: [0.8, -1, -0.2],
+    // Held: legs locked dead straight, board yanked further up on edge.
+    stiffyTweak: {
+        hip: [0.02, 0.98, 0], torso: [-0.21, 0, -0.57], twist: -0.16, head: [0, 0.4, 0.25],
+        board: [0.72, 0.87, -0.68], boardRot: [0.66, 0.29, 1.12],
+        lHand: [0.6, 0.9, -0.5], rHand: [0.48, 1.98, 0.24],
+        lGrab: 1, grabPt: [0.13, 0.04, -0.1], knee: [1, 0.2, 0], kneeBoard: 1, lElbow: [0.6, -0.4, -0.7],
     },
     // Balled up for flips.
     flipTuck: {
@@ -217,7 +221,7 @@ export const GRABS = {
     method: ['methodGrab', 'methodTweak'],
     indy: ['indyGrab', 'indyTweak'],
     stalefish: ['stalefishGrab', 'stalefishTweak'],
-    japan: ['japanGrab', 'japanTweak'],
+    stiffy: ['stiffyGrab', 'stiffyTweak'],
 };
 
 export function clonePose(p) {
