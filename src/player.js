@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, normalAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe } from './course.js';
+import { heightAt, normalAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
@@ -41,6 +41,33 @@ const STUCK_TIME = 8, STUCK_GAIN = 3, STUCK_SIDEWAYS = 8;
 // Quarter pipe airs: how far out from the coping you come back down (m),
 // so you drop back into the transition instead of landing on the deck.
 const QP_DRIFT = 0.35;
+// Coming out of the tube: counts as a feature for the photo cam.
+const TUBE_FEATURE = { id: 'tube', name: 'TUBE', lip: TUBE.sLip };
+
+// Closest points between segments p1-q1 and p2-q2 (written to c1, c2).
+function closestSegSeg(p1, q1, p2, q2, c1, c2) {
+    const d1 = q1.clone().sub(p1), d2 = q2.clone().sub(p2), r = p1.clone().sub(p2);
+    const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
+    let s = 0, t = 0;
+    if (a < 1e-9 && e < 1e-9) { /* both points */ }
+    else if (a < 1e-9) t = Math.min(1, Math.max(0, f / e));
+    else {
+        const c = d1.dot(r);
+        if (e < 1e-9) s = Math.min(1, Math.max(0, -c / a));
+        else {
+            const b = d1.dot(d2), den = a * e - b * b;
+            s = den > 1e-9 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
+            t = (b * s + f) / e;
+            if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
+            else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
+        }
+    }
+    c1.copy(p1).addScaledVector(d1, s);
+    c2.copy(p2).addScaledVector(d2, t);
+    return c1.distanceTo(c2);
+}
+const _bA = new THREE.Vector3(), _bC = new THREE.Vector3(), _bP = new THREE.Vector3(), _bQ = new THREE.Vector3();
+const _r0 = new THREE.Vector3(), _r1 = new THREE.Vector3();
 const freshGrab = () => ({ held: false, type: null, time: 0, hold: 0, maxTweak: 0, used: false, done: [] });
 
 export class Player {
@@ -64,6 +91,7 @@ export class Player {
         this._q2 = new THREE.Quaternion();
         this._q3 = new THREE.Quaternion();
         this._c = new THREE.Vector3();
+        this._prev = new THREE.Vector3();
         this.reset();
     }
 
@@ -113,7 +141,9 @@ export class Player {
 
     get s() { return -this.pos.z; }
     get speed() { return this.vel.length(); }
-    get heightAboveGround() { return this.pos.y - heightAt(this.pos.x, this.pos.z); }
+    get heightAboveGround() { return this.pos.y - this.groundY; }
+    // Ground under the rider: the tube floor when inside the pipe.
+    get groundY() { return groundAt(this.pos.x, this.pos.z, this.pos.y); }
     get inQP() { return inQuarterPipe(this.pos.x, this.s); }
     get grabbing() { return this.state === 'air' && this.grab.held; }
     get slowmo() { return this.grabbing && this.heightAboveGround > 3 && this.grab.time > 0.15; }
@@ -124,6 +154,8 @@ export class Player {
 
     update(dt, input, time) {
         const eff = this.body.effects;
+        this.course.barrels.update(dt);
+        this._prev.copy(this.pos);
 
         if (this.state === 'ready') {
             if (input.up || input.down || input.left || input.right) {
@@ -144,6 +176,7 @@ export class Player {
                 if (this.state === 'crashed') break;
             }
             this.railCooldown = Math.max(0, this.railCooldown - dt);
+            if (this.state === 'ride' || this.state === 'air') this.checkBarrels();
             if (this.state !== 'crashed') this.checkTrees();
             if (this.state !== 'crashed') this.checkBounds(dt);
             if (this.state === 'ride' && this.s > FINISH_S && !this.finished && !this.bearing) {
@@ -161,7 +194,7 @@ export class Player {
     // ------------------------------------------------------------ ground
 
     stepGround(h, input, eff) {
-        const n = normalAt(this.pos.x, this.pos.z, this.normal);
+        const n = groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
         const qp = this.inQP;  // the quarter pipe wall is steep on purpose
         if (n.y < 0.35 && !qp) n.set(0, 1, 0); // sampling the cliff face itself
         const v = this.vel;
@@ -212,7 +245,7 @@ export class Player {
         // Move, then either stick to the snow or fly off it.
         const nx = this.pos.x + v.x * h, nz = this.pos.z + v.z * h;
         const ballisticY = this.pos.y + v.y * h - 0.5 * G * h * h;
-        const groundY = heightAt(nx, nz);
+        const groundY = groundAt(nx, nz, this.pos.y);
         if (groundY < ballisticY - 0.0005) {
             this.pos.set(nx, ballisticY, nz);
             this.leaveGround(false);
@@ -222,13 +255,28 @@ export class Player {
         // Right at a near-vertical face (the cliff edge) the sampled slope
         // is the rock face itself. Don't bend velocity down it; the next
         // step carries you past the edge and you fly off normally.
-        const n2 = normalAt(nx, nz, this.normal);
+        const n2 = groundNormal(nx, nz, groundY, this.normal);
         if (n2.y < 0.35 && !qp) { this.normal.set(0, 1, 0); return; }
         const keep = v.length();
         v.addScaledVector(n2, -v.dot(n2)).setLength(keep);
 
         // Keep the rider on the mountain.
         if (Math.abs(this.pos.x) > 60) { this.pos.x = Math.sign(this.pos.x) * 60; v.x *= -0.3; }
+        this.tubeWalls();
+    }
+
+    // In the trench or the pipe, the walls keep you in: bump off them.
+    tubeWalls() {
+        const t = TUBE, s = this.s;
+        if (s < t.s0 + 4 || s > t.sOut + 0.3) return;
+        const dx = this.pos.x - t.x;
+        const lim = t.hw - 0.3;
+        if (Math.abs(dx) <= lim || Math.abs(dx) > t.R + 0.5) return;
+        const wallTop = s >= t.sIn ? tubeFloor(s) + t.roof : heightAt(t.x + Math.sign(dx) * (t.hw + 0.6), this.pos.z);
+        if (this.pos.y > wallTop - 0.4) return;
+        this.pos.x = t.x + Math.sign(dx) * lim;
+        if (this.vel.x * dx > 0) this.vel.x *= -0.3;
+        if (this.state === 'ride') this.pos.y = groundAt(this.pos.x, this.pos.z, this.pos.y);
     }
 
     leaveGround(popped) {
@@ -242,7 +290,8 @@ export class Player {
         this.flipVel = 0;
         this.flipArmed = false;
         const feature = FEATURES.find(f => this.s > f.lip - 4 && this.s < f.lip + 1.5
-            && (f.side !== 'left' || this.pos.x < CLIFF_X));
+            && (f.side !== 'left' || this.pos.x < CLIFF_X))
+            || (this.s > TUBE.sOut && this.s < TUBE.sLip + 1.5 && Math.abs(this.pos.x - TUBE.x) < TUBE.hw + 0.6 ? TUBE_FEATURE : null);
         // Off the top of the quarter pipe wall, going up.
         const qp = this.inQP && this.normal.y < 0.6 && this.vel.y > 1;
         this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp };
@@ -319,7 +368,8 @@ export class Player {
             this.endGrab();
         }
 
-        const groundY = heightAt(this.pos.x, this.pos.z);
+        this.tubeWalls();
+        const groundY = groundAt(this.pos.x, this.pos.z, this.pos.y);
         if (this.pos.y <= groundY) {
             this.pos.y = groundY;
             this.land();
@@ -342,7 +392,7 @@ export class Player {
 
     land() {
         this.endGrab();
-        const n = normalAt(this.pos.x, this.pos.z, this.normal);
+        const n = groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
         const v = this.vel;
         const vn = -v.dot(n);
         const vt = this._a.copy(v).addScaledVector(n, vn);
@@ -365,7 +415,7 @@ export class Player {
         else if (stillGrabbing) crash = 'grab';
         else if (misalign > 58 * DEG) crash = 'sideways';
         else if (vn > CRASH_VN + tol) crash = 'flat';
-        else if (s > LIP_S && s < KNUCKLE_S - 1 && vn > 7 + tol) crash = 'casedeck';
+        else if (s > LIP_S && s < KNUCKLE_S - 1 && vn > 7 + tol && !inTubePipe(this.pos.x, s, this.pos.y)) crash = 'casedeck';
 
         const info = { vn, misalign: misalign / DEG, flipOff: flipOff / DEG, airTime: this.airTime, height: this.maxHeight, s };
         this.lastLanding = info;
@@ -426,6 +476,57 @@ export class Player {
         }
         const mult = quality === 'clean' ? 1.5 : quality === 'sketchy' ? 0.6 : 0.8;
         return { name: parts.join(' '), points: Math.round(pts * mult / 10) * 10, mult };
+    }
+
+    // ------------------------------------------------------------ barrels
+
+    // Sweep the board (this frame's path, at boot height) against each
+    // barrel's centre line. Coming down on top of one in the air is a bonk:
+    // you pop off it. Anything else is riding into it: it goes flying, you
+    // lose some speed — and going fast, sometimes your legs.
+    checkBarrels() {
+        const B = this.course.barrels;
+        const R = 0.34;
+        _r0.copy(this._prev); _r0.y += 0.2;
+        _r1.copy(this.pos); _r1.y += 0.2;
+        const reach = this._prev.distanceTo(this.pos) + 1.5;
+        for (const b of B.list) {
+            if (!b.mesh.visible || b.hitT > 0 || b.pos.distanceTo(this.pos) > reach) continue;
+            B.segment(b, _bA, _bC);
+            const d = closestSegSeg(_r0, _r1, _bA, _bC, _bP, _bQ);
+            if (d > R + 0.28) continue;
+            b.hitT = 0.5;
+            const top = b.pos.y + B.extentDown(b);
+            const v = this.vel, sp = this.speed, hsp = Math.hypot(v.x, v.z);
+            const jit = () => (Math.random() - 0.5) * 2;
+            if (this.state === 'air' && _bP.y > top - 0.35) {
+                // Bonk.
+                v.y = Math.max(v.y, 3.4);
+                v.x *= 0.94; v.z *= 0.94;
+                this.pos.y = Math.max(this.pos.y, top - 0.15);
+                const fly = !b.standing || Math.random() < 0.3 + hsp / 40;
+                if (fly) B.knock(b, this._a.set(v.x * 0.5 + jit(), 2.2 + Math.random() * 2, v.z * 0.5 + jit()), 5 + hsp * 0.3);
+                else B.rock(b, 1);
+                const g = this.grab;
+                const name = g.held && g.type ? `${GRAB_NAMES[g.type]} Bonk` : Math.abs(this.spinVel) > 2 ? 'Spinning Bonk' : 'Barrel Bonk';
+                const points = 250 + (g.held ? 200 : 0) + (Math.abs(this.spinVel) > 2 ? 150 : 0);
+                this.events.onBonk?.(this, { name, points }, fly);
+                continue;
+            }
+            // Ride into it. A barrel already rolling at you hits harder.
+            const rel = this._b.subVectors(b.vel, v).length();
+            const big = b.standing ? 1 : 0.5;
+            B.knock(b, this._a.set(v.x * (0.8 + Math.random() * 0.4) + jit() * 1.5, 2 + hsp * 0.12, v.z * (0.8 + Math.random() * 0.4) + jit() * 1.5), 7 + hsp * 0.4);
+            const crashOdds = Math.min(0.55, Math.max(0, (sp - 13) / 12) * big + Math.max(0, (rel - sp - 6) / 10));
+            if (Math.random() < crashOdds) {
+                this.events.onBarrelSmash?.(this, null, 1);
+                this.startCrash('barrel', sp * 0.55 + 3);
+                return;
+            }
+            v.multiplyScalar(b.standing ? 0.85 : 0.92);
+            this.wobble = Math.max(this.wobble, b.standing ? 0.6 : 0.35);
+            this.events.onBarrelSmash?.(this, { name: 'Barrel Smash', points: 100 }, Math.min(1, hsp / 15));
+        }
     }
 
     // ------------------------------------------------------------ rail
@@ -655,13 +756,14 @@ export class Player {
 
     stepCrash(dt) {
         this.crashT += dt;
-        this.debris.update(dt, heightAt);
+        const ground = (x, z) => groundAt(x, z, this.pos.y + 0.5);
+        this.debris.update(dt, ground);
         const v = this.vel;
-        const groundY = heightAt(this.pos.x, this.pos.z);
+        const groundY = ground(this.pos.x, this.pos.z);
         if (this.pos.y > groundY + 0.05) {
             v.y -= G * dt;
         } else {
-            const n = normalAt(this.pos.x, this.pos.z, this.normal);
+            const n = groundNormal(this.pos.x, this.pos.z, this.pos.y + 0.5, this.normal);
             v.addScaledVector(UP, -G * dt);
             v.addScaledVector(n, -v.dot(n));
             // A tumbling body digs in: strong friction, more on steep ground,
@@ -681,10 +783,11 @@ export class Player {
             this.pos.z = -Math.min(BOUNDS.sMax + 1, Math.max(BOUNDS.sMin - 1, s));
             v.multiplyScalar(0.3); v.z = 0;
         }
-        const gy = heightAt(this.pos.x, this.pos.z);
+        const gy = ground(this.pos.x, this.pos.z);
         if (this.pos.y < gy) this.pos.y = gy;
+        this.tubeWalls();
 
-        this.ragdoll.step(dt, heightAt, G, this.pos, v, this.pos.y <= heightAt(this.pos.x, this.pos.z) + 0.06);
+        this.ragdoll.step(dt, ground, G, this.pos, v, this.pos.y <= ground(this.pos.x, this.pos.z) + 0.06);
 
         // Settled — or, whatever the terrain is doing, call it after 4 s.
         if (!this.crashReported && ((this.crashT > 1.2 && v.length() < 1.5) || this.crashT > 4)) {

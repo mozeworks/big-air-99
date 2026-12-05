@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, TUBE, tubeFloor, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, Flurries } from './fx.js';
@@ -145,6 +145,22 @@ function game() {
             runScore += rail.points;
             showTrick({ name: rail.name, points: rail.points }, 'rail');
         },
+        onBonk(p, trick, fly) {
+            sound.bonk(1, fly);
+            sound.trick(trick.points);
+            runScore += trick.points;
+            showTrick(trick, 'rail');
+            spray.emit(p.pos, { x: 0, y: 1.5, z: 0 }, 25, 2, 1.5);
+        },
+        onBarrelSmash(p, trick, k) {
+            sound.bonk(0.5 + k * 0.5, true);
+            cam.shake = Math.max(cam.shake, 0.25 + k * 0.3);
+            spray.emit(p.pos, { x: p.vel.x * 0.3, y: 1.5, z: p.vel.z * 0.3 }, 30, 2.5, 2);
+            if (trick) {
+                runScore += trick.points;
+                showTrick(trick, 'rail');
+            }
+        },
         onReturned() {
             sound.patrol();
             cam.snap = true;
@@ -171,6 +187,7 @@ function game() {
         onStuck() {
             sound.patrol();
             player.reset();
+            course.barrels.reset();
             replay.frames.length = 0;
             replay.crashIndex = -1;
             runScore = 0;
@@ -193,6 +210,8 @@ function game() {
     }
 
     const player = new Player(scene, course, body, events);
+    // Tumbling barrels thud as they bounce; quieter the further away they are.
+    course.barrels.onImpact = (k, at) => sound.bonk(k * Math.min(1, 12 / (8 + at.distanceTo(player.pos))), k > 0.4);
     window.__game = { player, body, cam, course, sound };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
@@ -268,6 +287,7 @@ function game() {
         hidePanel();
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
+        course.barrels.reset();
         replay.frames.length = 0;
         replay.crashIndex = -1;
         runScore = 0;
@@ -401,7 +421,7 @@ function game() {
         }
         return null;
     }
-    const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+    const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
     function updateCamera(dt, time) {
         const p = player;
         // Film mode: a scripted camera that tracks the rider. `cam.fixed` is
@@ -468,14 +488,27 @@ function game() {
                 tmp2.z += (qz - tmp2.z) * q;
                 tmp2.y += (Math.max(qy, heightAt(qx, qz) + 1.4) - tmp2.y) * q;
             }
+            // The tube: drop into the trench behind the rider well before the
+            // way in, so the camera follows them through the pipe instead of
+            // sitting up on the hill looking at the snow over it.
+            const T = TUBE;
+            const inTube = p.state !== 'crashed' && p.s > T.sIn - 16 && p.s < T.sOut + 0.5
+                && Math.abs(p.pos.x - T.x) < T.R && p.pos.y < tubeFloor(p.s) + T.roof - 0.4;
+            cam.tube = cam.snap ? +inTube : (cam.tube || 0) + (+inTube - (cam.tube || 0)) * (1 - Math.exp(-5 * dt));
+            if (cam.tube > 0.001) {
+                const cs = p.s - 5;
+                tmp3.set(T.x + (p.pos.x - T.x) * 0.4, tubeFloor(cs) + 1.9, -cs);
+                tmp2.lerp(tmp3, cam.tube);
+            }
             if (cam.snap) camera.position.copy(tmp2);
-            else camera.position.lerp(tmp2, 1 - Math.exp(-(7 - q * 4) * dt));
+            else camera.position.lerp(tmp2, 1 - Math.exp(-(7 - q * 4 + (cam.tube || 0) * 6) * dt));
 
             tmp.copy(p.pos).addScaledVector(cam.dir, 5); tmp.y = p.pos.y + 0.7;
             // Coming down: aim partway at the landing spot.
             if (landing && p.vel.y < 0) tmp.lerp(landing.pos, Math.min(0.45, 0.15 + p.heightAboveGround * 0.04));
             // On the quarter pipe aim at the rider, a little downhill of them.
             if (q > 0) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.5, p.pos.z - 3), q);
+            if (cam.tube > 0.001) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.6, p.pos.z - 6), cam.tube);
             if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-(10 - q * 5) * dt));
             const fovTarget = 60 + Math.min(14, p.speed * 0.45);
             camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 3);
@@ -560,6 +593,7 @@ function game() {
             bear: player.bear.snapshot(),
             gear: player.rider.gearState(),
             debris: player.debris.snapshot(),
+            barrels: course.barrels.snapshot(),
         });
         while (replay.frames.length && replay.frames[0].t < time - REPLAY_SECONDS) {
             replay.frames.shift();
@@ -609,6 +643,7 @@ function game() {
         if (a.bear) player.bear.restore(a.bear);
         r.setGear(a.gear);
         player.debris.restore(a.debris);
+        course.barrels.restore(a.barrels);
         _p.lerpVectors(a.pos, b.pos, k);
 
         // Orbit the rider, drifting with them toward the crash site.
@@ -742,7 +777,7 @@ function game() {
             const p = stepReplay(real);
             spray.update(dt);
             if (p) {
-                const gy = heightAt(p.x, p.z);
+                const gy = groundAt(p.x, p.z, p.y);
                 shadow.update(p.x, gy, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - gy), player.yaw);
             }
             $('trick').classList.remove('pop');
@@ -785,7 +820,7 @@ function game() {
         }
         spray.update(dt);
 
-        const gy = heightAt(player.pos.x, player.pos.z);
+        const gy = player.groundY;
         const n = normalAt(player.pos.x, player.pos.z, tmp2);
         shadow.update(player.pos.x, gy, player.pos.z, n, Math.max(0, player.pos.y - gy), player.yaw);
 

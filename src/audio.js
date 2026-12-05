@@ -280,6 +280,22 @@ export class Sound {
         notes.forEach((f, i) => this.tone(t + 0.15 + i * 0.07, 0.16, 0.12, 'square', f));
     }
 
+    // A plastic construction barrel getting hit: a hollow drum thunk with
+    // the skin slapping. `k` 0..1 is how hard; `heavy` adds the clatter of it
+    // going over and bouncing.
+    bonk(k = 1, heavy = false) {
+        if (!this.ctx || k < 0.03) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.2;
+        this.tone(t, 0.22 + 0.12 * k, 0.6 * k, 'sine', 205 * j, 140 * j, 0.002);
+        this.tone(t, 0.1, 0.25 * k, 'triangle', 430 * j, 300 * j, 0.002);
+        this.burst(t, 0.05, 0.55 * k, 'bandpass', 950 * j, 3);
+        if (heavy) {
+            this.burst(t + 0.01, 0.2, 0.3 * k, 'lowpass', 700, 1);
+            this.tone(t + 0.11 * j, 0.14, 0.3 * k, 'sine', 185 * j, 130 * j, 0.002);
+            this.burst(t + 0.11 * j, 0.04, 0.3 * k, 'bandpass', 800 * j, 3);
+        }
+    }
+
     // A ringing metal partial: sine with a slow decay.
     ring(when, f, dur, gain) {
         this.tone(when, dur, gain, 'sine', f, f * 0.995, 0.002);

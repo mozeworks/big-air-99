@@ -120,6 +120,74 @@ export function profileGrade(s) {
     return gradeAt(s);
 }
 
+// The tube: a culvert pipe through the first jump, on the right. A trench
+// cuts into the run-in from s0 and deepens as the kicker rises over it; the
+// pipe runs under the kicker and table from sIn, bends down under the knuckle
+// so it comes out of the landing pointing down the hill, and at sOut the
+// floor carries on as a short kicker that pops you out over the landing.
+// grades: [s, grade] along the floor, eased between points.
+export const TUBE = {
+    x: 9, hw: 1.7, R: 2.1, roof: 3.7,
+    s0: 160, sIn: 200, sOut: 236, sLip: 239.5,
+    grades: [[160, -0.12], [170, -0.15], [214, -0.15], [236, -0.58], [239.5, -0.4]],
+};
+const TUBE_STEP = 0.05;
+let tubeTable = null;
+function tubeGrade(s) {
+    const g = TUBE.grades;
+    if (s <= g[0][0]) return g[0][1];
+    for (let i = 1; i < g.length; i++) {
+        if (s <= g[i][0]) {
+            const t = (s - g[i - 1][0]) / (g[i][0] - g[i - 1][0]);
+            return g[i - 1][1] + (g[i][1] - g[i - 1][1]) * t;
+        }
+    }
+    return g[g.length - 1][1];
+}
+export function tubeFloor(s) {
+    if (!tubeTable) {
+        tubeTable = [];
+        let y = profileHeight(TUBE.s0);
+        for (let u = TUBE.s0; u <= TUBE.sLip + TUBE_STEP; u += TUBE_STEP) {
+            tubeTable.push(y);
+            y += tubeGrade(u + TUBE_STEP / 2) * TUBE_STEP;
+        }
+    }
+    const f = (Math.min(Math.max(s, TUBE.s0), TUBE.sLip) - TUBE.s0) / TUBE_STEP;
+    const i = Math.floor(f), k = f - i;
+    const a = tubeTable[i], b = tubeTable[Math.min(i + 1, tubeTable.length - 1)];
+    return a + (b - a) * k;
+}
+
+// Terrain height `h` at (x, s) as changed by the tube: the trench cut into
+// the run-in, the snow mound over the pipe, the exit kicker on the landing.
+export function tubeTerrain(x, s, h) {
+    const t = TUBE;
+    if (s < t.s0 || s > t.sLip + 3) return h;
+    const dx = Math.abs(x - t.x);
+    if (dx > t.R + 3) return h;
+    const f = tubeFloor(s);
+    if (s < t.sIn) {
+        // Trench: flat floor, steep snow walls.
+        if (f >= h || dx >= t.hw + 0.5) return h;
+        return dx < t.hw ? f : f + (h - f) * ((dx - t.hw) / 0.5);
+    }
+    if (s <= t.sOut) {
+        // Mound over the pipe: at least `roof` above the floor.
+        return Math.max(h, f + t.roof - Math.max(0, dx - t.R) * 1.2);
+    }
+    // Exit kicker, built up on the landing face, sides sloping off, and a
+    // sloped face under the lip (not a sheer drop: that reads as a cliff edge).
+    const top = s <= t.sLip ? f : f - (s - t.sLip) * 1.5;
+    return Math.max(h, top - Math.max(0, dx - t.hw - 0.3) * 1.2);
+}
+
+// Inside the pipe (not on the mound over it).
+export function inTubePipe(x, s, y) {
+    const t = TUBE;
+    return s >= t.sIn - 0.3 && s <= t.sOut + 0.3 && Math.abs(x - t.x) < t.R && y < tubeFloor(s) + t.roof - 0.6;
+}
+
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const TAN_MAX = Math.tan(QP.maxDeg * Math.PI / 180);
 

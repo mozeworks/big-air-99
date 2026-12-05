@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { Barrels } from './barrels.js';
 import {
     profileHeight, profileGrade, ledgeDelta, LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT,
     COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, LIP2_S, CLIFF_S, CLIFF_X, LEDGE_START_S, FEATURES, RAIL, BOUNDS,
-    QP, TOMBSTONE, DECK_RAIL, qpHeight, inQuarterPipe,
+    QP, TOMBSTONE, DECK_RAIL, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
 } from './profile.js';
 
 const W = COURSE_HALF_WIDTH;
@@ -41,7 +42,22 @@ function ledgeWeight(x) {
 
 export function heightAt(x, z) {
     const s = -z;
-    return profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s);
+    const h = profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s);
+    return tubeTerrain(x, s, h);
+}
+
+// The ground under something at height y: the pipe floor if it's inside the
+// tube, otherwise the terrain surface.
+export function groundAt(x, z, y) {
+    return inTubePipe(x, -z, y) ? tubeFloor(-z) : heightAt(x, z);
+}
+
+const _gn = new THREE.Vector3();
+export function groundNormal(x, z, y, out = _gn) {
+    if (!inTubePipe(x, -z, y)) return normalAt(x, z, out);
+    const e = 0.05;
+    const hz = tubeFloor(-(z + e)) - tubeFloor(-(z - e));
+    return out.set(0, 1, -hz / (2 * e)).normalize();
 }
 
 const _n = new THREE.Vector3();
@@ -52,7 +68,7 @@ export function normalAt(x, z, out = _n) {
     return out.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
 }
 
-export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe };
+export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe, TUBE, tubeFloor, inTubePipe };
 export { LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT, W as COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, profileGrade, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, BOUNDS };
 
 // ---------------------------------------------------------------- mesh
@@ -65,6 +81,9 @@ const LIP_DYE = new THREE.Color(0xff5a1f);
 const BLUE_DYE = new THREE.Color(0x2f6bff);
 const TOMB_ICE = new THREE.Color(0x9cc8f0);
 
+// How far the tube's concrete headwalls reach past the pipe on each side.
+const HEADWALL_SIDE = 0.8;
+
 function buildTerrainMesh() {
     const ds = 0.5;
     // Columns every 1.25 m, but much finer across the quarter pipe so the
@@ -73,7 +92,9 @@ function buildTerrainMesh() {
     const fineA = QP.x0 - QP.topD - QP.deck - 6, fineB = QP.x0 + 1;
     const copeA = QP.x0 - QP.topD - 2 * TOMBSTONE.h / Math.tan(QP.maxDeg * Math.PI / 180) - TOMBSTONE.top - 0.3;
     const copeB = QP.x0 - QP.topD + 0.6;
-    for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += 1.25) if (x < fineA || x > fineB) xs.push(x);
+    const tubeA = TUBE.x - TUBE.R - 2.5, tubeB = TUBE.x + TUBE.R + 2.5;
+    for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += 1.25) if ((x < fineA || x > fineB) && (x < tubeA || x > tubeB)) xs.push(x);
+    for (let x = tubeA; x <= tubeB + 1e-6; x += 0.15) xs.push(x);
     for (let x = fineA; x <= fineB + 1e-6; x += 0.25) if (x < copeA || x > copeB) xs.push(x);
     for (let x = copeA; x <= copeB + 1e-6; x += 0.08) xs.push(x);
     xs.sort((a, b) => a - b);
@@ -105,6 +126,12 @@ function buildTerrainMesh() {
                     c.copy(TOMB_ICE);
                     if (qpH > QP.height + TOMBSTONE.h * (1 - u ** 4) ** 2 - 0.12) c.copy(LIP_DYE);
                 }
+            } else if (s > TUBE.s0 && s < TUBE.sLip + 3 && Math.abs(x - TUBE.x) < TUBE.R + 3
+                && Math.abs(y - (profileHeight(s) + lateral(x, s))) > 0.02) {
+                // Cut and built snow around the tube: packed, shaded by slope.
+                const n = normalAt(x, -s);
+                c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, (1 - n.y) * 1.6));
+                if (s > TUBE.sLip - 0.8 && s <= TUBE.sLip) c.copy(LIP_DYE);
             } else if (d > 0) {
                 const n = normalAt(x, -s);
                 c.copy(BERM);
@@ -131,8 +158,17 @@ function buildTerrainMesh() {
 
     const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
     let p = 0;
+    // Leave the strip of snow across each tube mouth out: it would stretch
+    // from the trench floor up to the mound and plug the opening. The
+    // headwalls (buildTube) close the gap round the pipe.
+    const mouth = (r, k) => {
+        const s0 = S_MIN + r * ds, s1 = s0 + ds;
+        if (!((s0 < TUBE.sIn && s1 >= TUBE.sIn) || (s0 <= TUBE.sOut && s1 > TUBE.sOut))) return false;
+        return Math.max(Math.abs(xs[k] - TUBE.x), Math.abs(xs[k + 1] - TUBE.x)) < TUBE.R + HEADWALL_SIDE;
+    };
     for (let r = 0; r < rows - 1; r++) {
         for (let k = 0; k < cols - 1; k++) {
+            if (mouth(r, k)) continue;
             const a = r * cols + k, b = a + 1, d = a + cols, e = d + 1;
             idx[p++] = a; idx[p++] = b; idx[p++] = d;
             idx[p++] = b; idx[p++] = e; idx[p++] = d;
@@ -142,7 +178,7 @@ function buildTerrainMesh() {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, p), 1));
     geo.computeVertexNormals();
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     return new THREE.Mesh(geo, mat);
@@ -231,6 +267,7 @@ function buildFlags(scene) {
 function buildSigns(scene) {
     const signs = [
         [65, 1, ['RAIL →', 'OLLIE ON']],
+        [138, 1, ['TUBE →', 'STAY RIGHT']],
         [16, -1, ['← QUARTER', 'PIPE + RAIL']],
         [150, 1, ['KICKER', '55-70 KM/H']],
         [330, 1, ['STEP-DOWN', 'MAX 60 KM/H', '↓ BRAKE']],
@@ -429,6 +466,104 @@ function buildRail(scene, RAIL, color = 0xff3b1f) {
     return { a, b, dir: d.clone().normalize(), len };
 }
 
+// The tube: a corrugated steel culvert pipe, a painted rim at each end, a
+// snow floor inside, and a TUBE board over the way in.
+function buildTube(scene) {
+    const t = TUBE;
+    const lift = Math.sqrt(t.R * t.R - t.hw * t.hw);  // the floor is a chord below the centre
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 16;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 16);
+    grad.addColorStop(0, '#7d8794'); grad.addColorStop(0.5, '#c9d0d8'); grad.addColorStop(1, '#7d8794');
+    g.fillStyle = grad; g.fillRect(0, 0, 4, 16);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    const floorMat = new THREE.MeshLambertMaterial({ color: 0xe8eef8 });
+    const rimMat = new THREE.MeshLambertMaterial({ color: 0xff5a1f });
+
+    // Short straight sections following the floor (it bends near the end),
+    // overlapping a little so there are no gaps. Pokes out of both faces.
+    const a = t.sIn - 0.6, b = t.sOut + 0.6, n = Math.ceil((b - a) / 1.5);
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+        const s = a + (b - a) * i / n;
+        // The pipe's centre is `lift` above the floor square to the pipe:
+        // where it tilts nose-down that's up and a little downhill.
+        const th = Math.atan((tubeFloor(s - 0.25) - tubeFloor(s + 0.25)) / 0.5);
+        pts.push(new THREE.Vector3(t.x, tubeFloor(s) + lift * Math.cos(th), -(s + lift * Math.sin(th))));
+    }
+    const segs = [];
+    for (let i = 0; i < n; i++) {
+        const p0 = pts[i], p1 = pts[i + 1];
+        const d = new THREE.Vector3().subVectors(p1, p0);
+        const len = d.length() + 0.12;
+        const seg = new THREE.Group();
+        const geo = new THREE.CylinderGeometry(t.R, t.R, len, 28, 1, true).rotateX(Math.PI / 2);
+        const segTex = tex.clone();
+        segTex.repeat.set(1, len / 0.45);
+        segTex.needsUpdate = true;
+        seg.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: segTex, side: THREE.DoubleSide })));
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(t.hw * 2 + 0.1, len).rotateX(-Math.PI / 2), floorMat);
+        floor.position.y = -lift + 0.02;
+        seg.add(floor);
+        seg.position.copy(p0).add(p1).multiplyScalar(0.5);
+        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), d.normalize());
+        scene.add(seg);
+        segs.push(seg);
+    }
+    // Painted rims at each mouth.
+    for (const [seg, end] of [[segs[0], 1], [segs[segs.length - 1], -1]]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(t.R + 0.06, 0.14, 8, 28), rimMat);
+        rim.position.z = end * (seg.children[0].geometry.parameters.height / 2);
+        seg.add(rim);
+    }
+
+    // Concrete headwalls at both ends, with the pipe's opening cut out down to
+    // the floor. Where the pipe tilts, its opening in an upright wall is an
+    // ellipse, taller than it is wide.
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0x8d939b, side: THREE.DoubleSide });
+    for (const [at, facing] of [[t.sIn - 0.5, 1], [t.sOut + 0.5, -1]]) {
+        const grade = (tubeFloor(at - 0.25) - tubeFloor(at + 0.25)) / 0.5;
+        const c = Math.cos(Math.atan(grade));
+        const b = t.R / c, y0 = lift / c;          // opening: semi-axes R across, b up; centre y0 above the floor
+        const w = t.R + HEADWALL_SIDE;
+        const shape = new THREE.Shape();
+        shape.moveTo(-w, -1.3); shape.lineTo(w, -1.3); shape.lineTo(w, t.roof + 0.25); shape.lineTo(-w, t.roof + 0.25); shape.lineTo(-w, -1.3);
+        const t0 = Math.asin(-y0 / b);
+        const hole = new THREE.Path();
+        hole.absellipse(0, y0, t.R, b, t0, Math.PI - t0, false);
+        hole.lineTo(t.R * Math.cos(t0), 0);
+        shape.holes.push(hole);
+        const wall = new THREE.Mesh(new THREE.ShapeGeometry(shape, 24), wallMat);
+        wall.position.set(t.x, tubeFloor(at), -at);
+        if (facing < 0) wall.rotation.y = Math.PI;
+        scene.add(wall);
+    }
+
+    // The board over the way in.
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 96;
+    const sg = cv.getContext('2d');
+    sg.fillStyle = '#ffd21f'; sg.fillRect(0, 0, 256, 96);
+    sg.strokeStyle = '#111'; sg.lineWidth = 8; sg.strokeRect(4, 4, 248, 88);
+    sg.fillStyle = '#111'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
+    sg.font = "italic 900 58px Impact, 'Arial Black', sans-serif";
+    sg.fillText('↓ TUBE ↓', 128, 50);
+    const st = new THREE.CanvasTexture(cv);
+    st.magFilter = THREE.NearestFilter;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2), new THREE.MeshBasicMaterial({ map: st, side: THREE.DoubleSide }));
+    const top = tubeFloor(t.sIn) + t.roof;
+    board.position.set(t.x, top + 1.1, -(t.sIn - 0.4));
+    scene.add(board);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
+    for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.8, 5), postMat);
+        post.position.set(t.x + side * 1.4, top + 0.6, -(t.sIn - 0.4));
+        scene.add(post);
+    }
+}
+
 function buildBackdrop(scene) {
     // Distant peaks, ring-placed. Not fogged so they read through the haze.
     const mat = new THREE.MeshLambertMaterial({ color: 0x8fa3c4, flatShading: true, fog: false });
@@ -459,6 +594,8 @@ export function buildCourse(scene) {
     buildBoundary(scene);
     buildFinish(scene);
     const rails = [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
+    const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
+    buildTube(scene);
     buildBackdrop(scene);
 
     // Bucket trees by downhill distance for cheap collision checks.
@@ -470,6 +607,7 @@ export function buildCourse(scene) {
     }
     return {
         rails,
+        barrels,
         treeNear(x, y, z) {
             const b = Math.floor(-z / 10);
             for (const k of [b - 1, b, b + 1]) {
