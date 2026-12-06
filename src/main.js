@@ -106,7 +106,7 @@ function game() {
             const v = p.vel;
             if (p.takeoff.nearLip) {
                 spray.emit(p.pos, { x: v.x * 0.5, y: 2, z: v.z * 0.5 }, 70, 3, 3);
-                if (cam.cinematic) {
+                if (cam.cinematic && p.takeoff.feature.photo !== false) {
                     // A photographer standing off the side of the landing,
                     // shooting up at the apex against the sky.
                     const tApex = Math.max(0.4, v.y / 9.81);
@@ -195,6 +195,7 @@ function game() {
             sound.patrol();
             player.reset();
             course.barrels.reset();
+            blood.clear();
             replay.frames.length = 0;
             replay.crashIndex = -1;
             runScore = 0;

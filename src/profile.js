@@ -49,7 +49,8 @@ export const CLIFF_X = -3;
 // Things worth announcing on the HUD and pointing the photo cam at.
 // maxKmh is the fastest you can hit it and still land it (from the sim).
 export const FEATURES = [
-    { id: 'minikicker', name: 'MINI KICKER', lip: 58, maxKmh: 80 },
+    // Only in the middle of the run (x ± hw), and too small for the photo cam.
+    { id: 'minikicker', name: 'MINI KICKER', lip: 58, maxKmh: 80, x: 0, hw: 4.2, photo: false },
     { id: 'kicker', name: 'KICKER', lip: LIP_S, maxKmh: 70 },
     { id: 'stepdown', name: 'STEP-DOWN', lip: LIP2_S, maxKmh: 60 },
     { id: 'cliff', name: 'CLIFF', lip: CLIFF_S, maxKmh: 30, side: 'left' },

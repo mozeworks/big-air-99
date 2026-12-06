@@ -3,6 +3,7 @@ import * as THREE from 'three';
 // A chunky low-poly bear that guards the out-of-bounds. It charges in on all
 // fours, rears up and swipes. Root faces +Z; the body sits on its own group so
 // it can rear up without moving the feet.
+const REACH = 1.1;   // it stops this far short: a swipe away, not on top of you
 const FUR = 0x4a2f1c, FUR_DARK = 0x2e1d11, SNOUT = 0x8a6a4a;
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 
@@ -61,7 +62,12 @@ export class Bear {
         this.t += dt;
         const k = Math.min(1, this.t / this.duration);
         const e = k * k * (3 - 2 * k);
-        const p = this.root.position.lerpVectors(this.start, target, e);
+        const p = this.root.position;
+        const sx = target.x - this.start.x, sz = target.z - this.start.z;
+        const d = Math.hypot(sx, sz) || 1;
+        const go = e * Math.max(0, d - REACH) / d;
+        p.x = this.start.x + sx * go;
+        p.z = this.start.z + sz * go;
         p.y = groundAt(p.x, p.z);
         const dx = target.x - p.x, dz = target.z - p.z;
         if (dx * dx + dz * dz > 0.01) this.root.rotation.y = Math.atan2(dx, dz);

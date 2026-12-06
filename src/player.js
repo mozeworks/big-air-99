@@ -98,6 +98,7 @@ export class Player {
     // Back to the top, or (s, x given) back on your feet somewhere mid-run.
     reset(s = START_S, x = 0) {
         this.pos.set(x, heightAt(x, -s), -s);
+        normalAt(x, -s, this.normal);
         this.vel.set(0, 0, 0);
         this.yaw = 0;
         this.switchStance = false;
@@ -290,7 +291,8 @@ export class Player {
         this.flipVel = 0;
         this.flipArmed = false;
         const feature = FEATURES.find(f => this.s > f.lip - 4 && this.s < f.lip + 1.5
-            && (f.side !== 'left' || this.pos.x < CLIFF_X))
+            && (f.side !== 'left' || this.pos.x < CLIFF_X)
+            && (!f.hw || Math.abs(this.pos.x - f.x) < f.hw))
             || (this.s > TUBE.sOut && this.s < TUBE.sLip + 1.5 && Math.abs(this.pos.x - TUBE.x) < TUBE.hw + 0.6 ? TUBE_FEATURE : null);
         // Off the top of the quarter pipe wall, going up.
         const qp = this.inQP && this.normal.y < 0.6 && this.vel.y > 1;
@@ -323,6 +325,8 @@ export class Player {
     stepAir(h, input, eff) {
         const v = this.vel;
         this.airTime += h;
+        // Let go of a loaded ollie in the air and it's gone, not saved for the landing.
+        if (!input.jump) this.charge = 0;
         v.y -= G * h;
         const sp = v.length();
         v.multiplyScalar(1 - DRAG * sp * h);
@@ -432,6 +436,11 @@ export class Player {
             quality = 'heavy';
             // Legs took more than they could absorb.
             if (Math.random() < (vn - HEAVY_VN - tol) / 4) hurt = this.body.crash('flat', vn - 3);
+            // Something broke: nobody rides away from that.
+            if (hurt && this.body.hospitalized) {
+                this.startCrash('flat', vn, hurt);
+                return;
+            }
         } else if (vn > CLEAN_VN + tol || misalign > 25 * DEG || flipOff > 35 * DEG) {
             quality = 'sketchy';
         }
@@ -636,6 +645,11 @@ export class Player {
         let x = Math.min(edge, Math.max(-edge, this.pos.x));
         // Not halfway up the quarter pipe wall: at its foot.
         if (s > QP.s0 && s < QP.s1) x = Math.max(x, QP.x0 + 1);
+        // Not standing in a rail either, or just uphill of its end: beside
+        // it, or pushing off takes your legs out again.
+        for (const r of this.course.rails) {
+            if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - r.a.x) < 1.3) x = r.a.x - Math.sign(r.a.x) * 1.3;
+        }
         this.reset(s, x);
     }
 
@@ -731,12 +745,13 @@ export class Player {
         return lost;
     }
 
-    startCrash(type, energy) {
+    // `result`: injuries already worked out (a landing that broke something).
+    startCrash(type, energy, result = null) {
         this.state = 'crashed';
         this.crashT = 0;
         this.crashReported = false;
         this.crashType = type;
-        this.crashResult = this.body.crash(type, energy);
+        this.crashResult = result || this.body.crash(type, energy);
         this.crashResult.gear = this.loseGear(type, energy);
         this.crashEnergy = energy;
         const dir = this._a.copy(this.vel).setY(0).normalize();

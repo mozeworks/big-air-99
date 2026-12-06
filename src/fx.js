@@ -204,7 +204,7 @@ export class Blood {
         this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion();
         this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._z = new THREE.Vector3(0, 0, 1);
         this.clearDecals();
-        this.bleedT = 0; this.src = null;
+        this.bleedT = 0; this.drip = 0; this.src = null;
     }
 
     // A fan of droplets thrown along `dir` (world, roughly horizontal).
@@ -213,7 +213,7 @@ export class Blood {
     }
 
     // Keep dripping from `src` (a live Vector3) for `seconds`.
-    bleed(src, seconds = 1.6) { this.src = src; this.bleedT = seconds; }
+    bleed(src, seconds = 1.6) { this.src = src; this.bleedT = seconds; this.drip = 0; }
 
     _emit(o, dir, speed, up) {
         const i = this.next;
@@ -260,7 +260,7 @@ export class Blood {
 
     showAt(t, live) {
         for (let i = 0; i < this.maxDecals; i++) {
-            if (this.dT[i] <= t) this.decals.setMatrixAt(i, this._m.fromArray(this.dMat, i * 16));
+            if (this.dT[i] < Infinity && this.dT[i] <= t) this.decals.setMatrixAt(i, this._m.fromArray(this.dMat, i * 16));
             else this.decals.setMatrixAt(i, this._m.makeScale(0, 0, 0));
         }
         this.decals.instanceMatrix.needsUpdate = true;
@@ -291,7 +291,9 @@ export class Blood {
             const k = Math.max(0, this.bleedT / 1.6);
             const o = this._p.set(this.src.x, this.src.y + 0.7, this.src.z);
             const rnd = { x: Math.random() - 0.5, z: Math.random() - 0.5 };
-            for (let n = 0, c = Math.round(70 * dt * (0.3 + k)); n < c; n++) this._emit(o, rnd, 2, 1 + Math.random() * 2.5);
+            // Carry fractions over, so the trail is the same at any frame rate.
+            this.drip += 70 * dt * (0.3 + k);
+            for (; this.drip >= 1; this.drip--) this._emit(o, rnd, 2, 1 + Math.random() * 2.5);
         }
         for (let i = 0; i < this.max; i++) {
             if (this.life[i] <= 0) continue;

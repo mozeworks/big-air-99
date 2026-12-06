@@ -13,6 +13,8 @@ const RADIUS = [0.12, 0.12, 0.1, 0.1, 0.13, 0.12, 0.12, 0.07, 0.07];
 const STANCE = 0.27, BOARD_HALF = 0.56, FOOT_UP = 0.12;
 const ARM = 0.62, LEG = 0.88;
 const NECK_BEND = 50 * Math.PI / 180;
+const TWIST_MIN = STANCE * 2 * Math.cos(65 * Math.PI / 180);  // feet line vs hip line
+const SQUAT_MIN = 0.25;  // hips never get closer to the board than this
 const RIGID = 0, MAX = 1, MIN = 2;
 const CONSTRAINTS = [
     // Pelvis + shoulders: one stiff plate (the spine doesn't fold in half).
@@ -123,9 +125,36 @@ export class Ragdoll {
                 d.multiplyScalar((len - rest) / len * 0.5);
                 P[a].add(d); P[b].sub(d);
             }
+            this._legLimits();
             // Head follows the line of the spine a little, like neck muscles.
             this._headSpring();
             this._collide(groundAt, h);
+        }
+    }
+
+    // Both feet are strapped to one board, so the legs can't wind round each
+    // other (left foot on the right side) and the hips can't pass through it.
+    _legLimits() {
+        const P = this.p;
+        const hips = this._a.subVectors(P[HR], P[HL]);
+        const hl = hips.length() || 1e-6;
+        hips.divideScalar(hl);
+        const feet = this._b.subVectors(P[FR], P[FL]);
+        const d = feet.dot(hips);
+        if (d < TWIST_MIN) {
+            // Turn the feet one way and the hips the other, so it adds no spin.
+            const turn = feet.addScaledVector(hips, -d).divideScalar(hl);
+            const k = (TWIST_MIN - d) / (2 + 2 * turn.lengthSq());
+            P[FR].addScaledVector(hips, k); P[FL].addScaledVector(hips, -k);
+            P[HR].addScaledVector(turn, k); P[HL].addScaledVector(turn, -k);
+        }
+        const along = this._a.subVectors(P[FR], P[FL]).normalize();
+        const up = this._b.addVectors(P[HL], P[HR]).sub(P[FL]).sub(P[FR]).multiplyScalar(0.5);
+        up.addScaledVector(along, -up.dot(along));
+        const h = up.length();
+        if (h < SQUAT_MIN && h > 1e-5) {
+            up.multiplyScalar((SQUAT_MIN - h) / h * 0.5);
+            P[HL].add(up); P[HR].add(up); P[FL].sub(up); P[FR].sub(up);
         }
     }
 
