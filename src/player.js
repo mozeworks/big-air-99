@@ -165,6 +165,8 @@ export class Player {
             }
         } else if (this.state === 'crashed') {
             this.stepCrash(dt);
+            // Went down some other way with a bear coming: it still gets to you.
+            if (this.bear.active && this.bear.update(dt, this.pos, heightAt)) this.bear.hold();
         } else {
             // Once a bear is coming you've lost control: just ride it out.
             const ctl = this.bearing ? NO_INPUT : input;
@@ -665,6 +667,10 @@ export class Player {
     checkBounds(dt) {
         const x = Math.abs(this.pos.x), s = this.s;
         if (this.bearing) {
+            // No patrol while it's on you, so the rope itself holds you in.
+            if (x > BOUNDS.x) { this.pos.x = Math.sign(this.pos.x) * BOUNDS.x; this.vel.x = 0; }
+            if (s < BOUNDS.sMin || s > BOUNDS.sMax) { this.pos.z = -Math.min(BOUNDS.sMax, Math.max(BOUNDS.sMin, s)); this.vel.z = 0; }
+            if (this.state === 'ride') this.pos.y = this.groundY;
             if (this.bear.update(dt, this.pos, heightAt)) {
                 this.bear.hold();
                 // Knocked away from the bear.

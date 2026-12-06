@@ -164,6 +164,9 @@ function game() {
         },
         onReturned() {
             sound.patrol();
+            // A replay can't span the hop back to the trail.
+            replay.frames.length = 0;
+            replay.crashIndex = -1;
             cam.snap = true;
             toast('SKI PATROL: BACK ON THE TRAIL');
         },
@@ -247,7 +250,7 @@ function game() {
         if (e.repeat) return;
         // Restart lives on Backspace, out of reach of the WASD hand.
         if (e.code === 'Backspace') { e.preventDefault(); restart(); }
-        if (e.code === 'KeyG' && player.state === 'ready' && !panelOpen()) setStance(!goofy);
+        if (e.code === 'KeyG' && $('title').classList.contains('show') && !panelOpen()) setStance(!goofy);
         if (e.code === 'KeyC') { cam.cinematic = !cam.cinematic; toast(`Photo cam ${cam.cinematic ? 'ON' : 'OFF'}`); }
         if (e.code === 'KeyV') { retro = !retro; applyResolution(); toast(retro ? 'Retro pixels ON' : 'Retro pixels OFF'); }
         if (e.code === 'KeyF') { flurries.setEnabled(true); flurries.start(); toast('Flurry!'); }
@@ -283,7 +286,7 @@ function game() {
     // Backspace can come mid-replay, mid-rescue or mid-celebration: drop
     // them without running what they'd show next.
     function cancelScenes() {
-        if (replay.active) blood.endReplay();
+        if (replay.active) showReplayEnd();
         replay.active = false;
         replay.done = null;
         document.body.classList.remove('replaying');
@@ -294,6 +297,7 @@ function game() {
     function restart() {
         cancelScenes();
         hidePanel();
+        updateBodyHud();   // rest or rehab may have just healed you
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
@@ -367,6 +371,7 @@ function game() {
     }
 
     function showHospital(result) {
+        $('title').classList.remove('show');
         const worst = body.injuries.reduce((a, i) => (i.dmg > (a?.dmg ?? 0) ? i : a), null);
         const weeks = Math.max(2, Math.round((worst?.dmg ?? 40) * 2.5 / 7));
         showPanel(`
@@ -628,8 +633,16 @@ function game() {
         document.body.classList.add('replaying');
     }
 
-    function endReplay() {
+    // Put the world back as it was when the crash settled. A replay can be
+    // skipped at any point, and everything would stay where it had got to.
+    function showReplayEnd() {
+        const last = replay.frames[replay.frames.length - 1];
+        if (last) showReplayFrame(last, last, 0, last.t);
         blood.endReplay();
+    }
+
+    function endReplay() {
+        showReplayEnd();
         replay.active = false;
         replay.frames.length = 0;
         replay.crashIndex = -1;
@@ -637,6 +650,22 @@ function game() {
         const done = replay.done;
         replay.done = null;
         done?.();
+    }
+
+    // Pose the world between two recorded frames.
+    function showReplayFrame(a, b, k, t) {
+        const r = player.rider;
+        r.root.position.lerpVectors(a.root, b.root, k);
+        r.root.quaternion.slerpQuaternions(a.quat, b.quat, k);
+        blendPose(replayPose, a.pose, b.pose, k);
+        r.pose = replayPose;
+        r.flail = a.flail;
+        r.update(t);
+        if (a.bear) player.bear.restore(a.bear);
+        r.setGear(a.gear);
+        player.debris.restore(a.debris);
+        blood.showAt(t, a.blood);
+        course.barrels.restore(a.barrels);
     }
 
     function stepReplay(real) {
@@ -648,18 +677,7 @@ function game() {
         while (i < f.length - 2 && f[i + 1].t < replay.cursor) i++;
         const a = f[i], b = f[i + 1] || a;
         const k = b.t > a.t ? Math.min(1, Math.max(0, (replay.cursor - a.t) / (b.t - a.t))) : 0;
-        const r = player.rider;
-        r.root.position.lerpVectors(a.root, b.root, k);
-        r.root.quaternion.slerpQuaternions(a.quat, b.quat, k);
-        blendPose(replayPose, a.pose, b.pose, k);
-        r.pose = replayPose;
-        r.flail = a.flail;
-        r.update(replay.cursor);
-        if (a.bear) player.bear.restore(a.bear);
-        r.setGear(a.gear);
-        player.debris.restore(a.debris);
-        blood.showAt(replay.cursor, a.blood);
-        course.barrels.restore(a.barrels);
+        showReplayFrame(a, b, k, replay.cursor);
         _p.lerpVectors(a.pos, b.pos, k);
 
         // Orbit the rider, drifting with them toward the crash site.

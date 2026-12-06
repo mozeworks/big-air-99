@@ -88,7 +88,8 @@ export class Bear {
     }
 
     snapshot() {
-        return { visible: this.root.visible, pos: this.root.position.clone(), rotY: this.root.rotation.y, bodyX: this.body.rotation.x };
+        return { visible: this.root.visible, pos: this.root.position.clone(), rotY: this.root.rotation.y, bodyX: this.body.rotation.x,
+            headX: this.head.rotation.x, legs: this.legs.map(l => l.rotation.x) };
     }
 
     restore(s) {
@@ -96,5 +97,7 @@ export class Bear {
         this.root.position.copy(s.pos);
         this.root.rotation.y = s.rotY;
         this.body.rotation.x = s.bodyX;
+        this.head.rotation.x = s.headX;
+        this.legs.forEach((l, i) => { l.rotation.x = s.legs[i]; });
     }
 }
