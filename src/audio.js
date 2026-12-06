@@ -66,6 +66,9 @@ export class Sound {
             return { o, g };
         });
         this.grindPhase = 0;
+        // Avalanche: a deep rumble with a roar on top.
+        this.rumble = this.loop('lowpass', 120, 0.9);
+        this.roar = this.loop('bandpass', 420, 0.5);
     }
 
     loop(type, freq, q) {
@@ -406,6 +409,22 @@ export class Sound {
         this.voice(t, 0.22, 0.5, 420, 250, 'a');
         this.voice(t + 0.3, 0.18, 0.3, 360, 230, 'o');
         this.voice(t + 0.55, 0.18, 0.2, 330, 210, 'o');
+    }
+
+    // How close the avalanche is, 0 (none) .. 1 (on top of you).
+    avalanche(k) {
+        if (!this.ctx) return;
+        this.set(this.rumble, k ? (0.35 + k * 0.9) * (0.8 + Math.random() * 0.4) : 0, 90 + k * 90);
+        this.set(this.roar, k * k * 0.45 * (0.8 + Math.random() * 0.4), 300 + k * 500);
+    }
+
+    // The slab letting go: a "whumpf" you feel, and a crack running across the hill.
+    slab() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.tone(t, 0.7, 0.8, 'sine', 90, 28);
+        this.burst(t, 0.09, 0.8, 'bandpass', 1800, 1);
+        this.burst(t + 0.07, 0.5, 0.5, 'lowpass', 500, 1);
     }
 
     // A startled deer: a sharp snort, then hooves off through the snow.

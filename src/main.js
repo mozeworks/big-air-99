@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, Blood, Flurries } from './fx.js';
@@ -7,6 +7,7 @@ import { xraySVG } from './xray.js';
 import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
 import { Herd } from './deer.js';
+import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Sound } from './audio.js';
 import { POSES, GRABS, Rider, clonePose, blendPose } from './rider.js';
 
@@ -89,6 +90,8 @@ function game() {
     const shadow = new BlobShadow(scene);
 
     let runScore = 0;
+    const OUTRUN_POINTS = 10000;
+    let outran = false;
     let best = 0;
     try { best = Number(localStorage.getItem('snowboard.best') || 0); } catch { }
 
@@ -220,14 +223,17 @@ function game() {
             updateBodyHud();
         },
         onCrashSettled(p, result) {
+            if (avalanche.active || avalanche.caught) return;   // nobody's coming: it gets here first
             startReplay(() => body.hospitalized ? startRescue(result) : showCrashReport(result));
         },
         // Stalled out on a flat or in a dip: patrol won't let you sit there.
         onStuck() {
+            if (avalanche.active) return;
             sound.patrol();
             player.reset();
             course.barrels.reset();
             herd.reset();
+            avalanche.reset(avalancheOdds);
             blood.clear();
             replay.frames.length = 0;
             replay.crashIndex = -1;
@@ -237,6 +243,11 @@ function game() {
             toast('Ski patrol: no parking on the run! Hiked you back up — W to drop in', true);
         },
         onFinish() {
+            outran = avalanche.active;
+            if (outran) {
+                avalanche.stopAt(Math.min(avalanche.front + 40, FINISH_S - 24));
+                runScore += OUTRUN_POINTS;
+            }
             if (runScore > best) { best = runScore; try { localStorage.setItem('snowboard.best', String(best)); } catch { } }
             startCelebration(showRunComplete);
         },
@@ -246,6 +257,7 @@ function game() {
         showPanel(`
             <h1>RUN COMPLETE</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
+            ${outran ? `<p class="gear">OUTRAN THE AVALANCHE +${OUTRUN_POINTS.toLocaleString()}</p>` : ''}
             <p>Best: ${best.toLocaleString()}</p>
             <p class="keys"><b>ENTER</b> hike back up</p>`, false, 'finish');
     }
@@ -261,7 +273,11 @@ function game() {
     });
     herd.onBolt = () => sound.deer();
     herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
-    window.__game = { player, body, cam, course, sound, blood, herd };
+    // A rare one. ?avalanche: one every run. Never by surprise in demos and films.
+    const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
+    const avalanche = new Avalanche(scene, heightAt);
+    avalanche.reset(avalancheOdds);
+    window.__game = { player, body, cam, course, sound, blood, herd, avalanche };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -342,11 +358,13 @@ function game() {
     function restart() {
         cancelScenes();
         hidePanel();
+        if (avalanche.caught) body.renew();   // a new rider, however you got here
         updateBodyHud();   // rest or rehab may have just healed you
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
         herd.reset();
+        avalanche.reset(avalancheOdds);
         blood.clear();
         replay.frames.length = 0;
         replay.crashIndex = -1;
@@ -363,7 +381,7 @@ function game() {
         panelKind = kind;
         $('panel').innerHTML = html;
         $('panel').classList.toggle('wide', wide);
-        $('panel').classList.toggle('top', kind === 'finish');
+        $('panel').classList.toggle('top', kind === 'finish' || kind === 'death');
         $('panel').classList.add('show');
     }
     function hidePanel() { $('panel').classList.remove('show'); }
@@ -432,6 +450,17 @@ function game() {
                 </div>
             </div>
             <p class="keys"><b>ENTER</b> do the rehab</p>`, true);
+    }
+
+    function showDeath() {
+        body.renew();
+        updateBodyHud();
+        showPanel(`
+            <h1 class="red">YOU DIED</h1>
+            <p class="sub">Buried in an avalanche. No ski patrol, no rehab, not this time.</p>
+            <div class="big">${runScore.toLocaleString()} pts</div>
+            <p>Went down with you.</p>
+            <p class="keys"><b>ENTER</b> send up the next rider</p>`, false, 'death');
     }
 
     let trickTimer = 0;
@@ -510,7 +539,14 @@ function game() {
             cam.snap = true;
         }
 
-        if (cam.mode === 'photo') {
+        if (p.state === 'crashed' && (avalanche.active || avalanche.caught)) {
+            // Down with it coming: look back up the hill at what's behind you.
+            cam.mode = 'chase';
+            slideCamera(p.pos, camera.position);
+            tmp.copy(p.pos); tmp.y += 2.5;
+            cam.look.copy(tmp);
+            camera.fov += (58 - camera.fov) * Math.min(1, dt * 4);
+        } else if (cam.mode === 'photo') {
             camera.position.copy(cam.photoPos);
             tmp.copy(p.pos); tmp.y += 0.6;
             cam.look.lerp(tmp, 1 - Math.exp(-14 * dt));
@@ -599,6 +635,75 @@ function game() {
         sky.position.copy(camera.position);
     }
 
+    // -------------------------------------------------------- avalanche
+    // Below the rider, looking up at the snow coming down behind him.
+    function slideCamera(at, out) {
+        out.set(at.x * 0.75, 0, at.z - 21);
+        out.y = Math.max(at.y + 2, heightAt(out.x, out.z) + 4);
+        return out;
+    }
+
+    let deathT = 0;
+    function stepAvalanche(dt) {
+        const p = player, a = avalanche;
+        const riding = p.state === 'ride' || p.state === 'air' || p.state === 'rail';
+        if (a.at !== null && p.s > a.at && riding && !p.bearing && !p.finished && !panelOpen()) {
+            a.start(p.s);
+            deathT = 0;
+            sound.slab();
+            cam.shake = 1;
+            showTrick({ name: 'AVALANCHE!', points: 0 }, 'rail');
+            toast('Outrun it to the finish!', true);
+        }
+        const settled = a.settle > 0;
+        a.update(dt, p.s);
+        p.noBears = a.active;
+        const gap = p.s - a.front, near = Math.max(0, Math.min(1, 1 - gap / 80));
+        sound.avalanche(a.active ? 0.25 + near * 0.75 : 0);
+        if (a.active) {
+            cam.shake = Math.max(cam.shake, 0.06 + near * near * 0.3);
+            // Powder blowing off the front of it.
+            if (gap < 60) for (let i = 0; i < 3; i++) {
+                const x = p.pos.x + (Math.random() - 0.5) * 50, z = -a.front - 1;
+                spray.emit(tmp.set(x, heightAt(x, z) + 1, z), { x: 0, y: 4, z: -a.speed * 0.8 }, 4, 4, 3);
+            }
+            if (!a.caught && !p.finished && gap < 1.5) {
+                a.caught = true;
+                a.stopAt(p.s + 15);
+                p.bury(a.speed);
+                showTrick({ name: 'BURIED', points: 0 }, 'rail');
+                // The replay is of this, not of whatever put you down before it.
+                replay.crashIndex = replay.frames.length;
+            }
+        }
+        if (a.caught && !panelOpen()) {
+            if (!settled && a.settle > 0) p.plantBoard();
+            deathT += dt;
+            if (deathT > 4.2) startReplay(showDeath);
+        }
+    }
+
+    // The view back up the hill while it's chasing you, in a mirror at the top.
+    const mirrorCam = new THREE.PerspectiveCamera(46, 3, 0.1, 3000);
+    function drawMirror() {
+        const on = avalanche.active && !avalanche.caught && !player.finished && player.state !== 'crashed';
+        $('mirror').classList.toggle('show', on);
+        if (!on) return;
+        const w = Math.round(Math.min(360, innerWidth * 0.4)), h = Math.round(w / 3), x = Math.round((innerWidth - w) / 2), top = 18;
+        $('mirror').style.width = `${w + 8}px`;
+        $('mirror').style.height = `${h + 8}px`;
+        $('mirror-gap').textContent = `AVALANCHE ${Math.max(0, Math.round(player.s - avalanche.front))} m`;
+        const p = player.pos, z = -avalanche.front;
+        mirrorCam.position.set(p.x, p.y + 2.4, p.z + 1);
+        mirrorCam.lookAt(p.x * 0.6, heightAt(p.x * 0.6, z) + 5, z);
+        renderer.setScissorTest(true);
+        renderer.setScissor(x, innerHeight - top - h, w, h);
+        renderer.setViewport(x, innerHeight - top - h, w, h);
+        renderer.render(scene, mirrorCam);
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, innerWidth, innerHeight);
+    }
+
     // -------------------------------------------------------- demo
     // ?demo — rides the line by itself: pops the lip, holds a method and
     // lets go before touchdown. ?demo=late holds it too long, on purpose.
@@ -648,7 +753,7 @@ function game() {
     // The last few seconds are always being recorded. After a slam, play
     // them back in slow-mo from a camera circling the crash site.
     const replay = { frames: [], crashIndex: -1, active: false, cursor: 0, done: null, start: 0, spin: 0 };
-    const REPLAY_SECONDS = 7, REPLAY_SPEED = 0.35;
+    const REPLAY_SECONDS = 7, REPLAY_SPEED = 0.35, SLIDE_REPLAY_SPEED = 0.6;
     const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3();
     const replayPose = clonePose(POSES.ride);
 
@@ -667,6 +772,8 @@ function game() {
             blood: blood.snapshot(),
             barrels: course.barrels.snapshot(),
             deer: herd.snapshot(),
+            slide: avalanche.snapshot(),
+            riderVisible: r.root.visible,
         });
         while (replay.frames.length && replay.frames[0].t < time - REPLAY_SECONDS) {
             replay.frames.shift();
@@ -722,11 +829,13 @@ function game() {
         blood.showAt(t, a.blood);
         course.barrels.restore(a.barrels);
         herd.restore(a.deer);
+        avalanche.restore(a.slide);
+        r.root.visible = a.riderVisible;
     }
 
     function stepReplay(real) {
         replay.age += real;
-        replay.cursor += real * REPLAY_SPEED;
+        replay.cursor += real * (avalanche.caught ? SLIDE_REPLAY_SPEED : REPLAY_SPEED);
         if (replay.cursor >= replay.end) return endReplay();
         const f = replay.frames;
         if (!f.length) return endReplay();
@@ -747,7 +856,8 @@ function game() {
             const cs = -_p.z - 4.5;
             camera.position.set(TUBE.x + (_p.x - TUBE.x) * 0.4, tubeFloor(cs) + 1.9, -cs);
         }
-        cam.look.lerp(_p.clone().setY(_p.y + 0.6), 1 - Math.exp(-8 * real));
+        if (avalanche.caught) slideCamera(c, camera.position);
+        cam.look.lerp(_p.clone().setY(_p.y + (avalanche.caught ? 2.5 : 0.6)), 1 - Math.exp(-8 * real));
         camera.lookAt(cam.look);
         camera.fov += (50 - camera.fov) * Math.min(1, real * 3);
         camera.updateProjectionMatrix();
@@ -891,7 +1001,8 @@ function game() {
             renderer.render(scene, camera);
             return;
         }
-        herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed);
+        herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
+        stepAvalanche(dt);
         if (celebration.active) {
             stepCelebration(real);
             spray.update(real);
@@ -972,5 +1083,6 @@ function game() {
         if (toastTimer > 0 && (toastTimer -= real) <= 0) $('toast').className = '';
 
         renderer.render(scene, camera);
+        drawMirror();
     }
 }

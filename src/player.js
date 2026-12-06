@@ -732,7 +732,7 @@ export class Player {
         }
         this.offTrail = x > COURSE_HALF_WIDTH + 2 && !this.inQP;
         this.offTrailT = this.offTrail ? this.offTrailT + dt : 0;
-        if (this.offTrailT > BEAR_GRACE && Math.random() < dt * BEAR_RATE) {
+        if (this.offTrailT > BEAR_GRACE && !this.noBears && Math.random() < dt * BEAR_RATE) {
             // A bear comes out of the trees on the far side, ahead of you.
             const ahead = this.forward(this._b);
             const from = this.pos.clone().addScaledVector(ahead, 6);
@@ -908,6 +908,26 @@ export class Player {
     // report, during a rescue), so this is also called from the main loop.
     stepGear(dt) {
         this.debris.update(dt, (x, z, y) => groundAt(x, z, y + 0.3), keepInPipe);
+    }
+
+    // The avalanche has you. `speed`: how fast it's moving.
+    bury(speed) {
+        this.grapple = null;
+        this.bearing = false;
+        this.bear.hide();
+        this.vel.set(this.vel.x * 0.3, 3, -speed * 0.8);
+        if (this.state !== 'crashed') this.startCrash('avalanche', 9, { label: 'Buried in an avalanche', injuries: [] });
+    }
+
+    // All that's left to see when the snow settles: the board, standing in it.
+    plantBoard() {
+        this.rider.root.visible = false;
+        const { board } = this.rider.gear;
+        if (!board.visible) return;             // it came off earlier
+        const obj = this.debris.spawn(board, this._a.set(0, 0, 0), 0);
+        obj.position.copy(this.pos).setY(this.groundY + 1.5);
+        obj.quaternion.setFromEuler(new THREE.Euler(Math.PI / 2 - 0.2, 0, 0.25));
+        this.debris.pieces[this.debris.pieces.length - 1].resting = true;
     }
 
     stepCrash(dt) {

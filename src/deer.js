@@ -156,16 +156,18 @@ export class Herd {
         return found;
     }
 
-    update(dt, rider, riderSpeed) {
+    // `slide`: how far down the run an avalanche has got, if there is one.
+    update(dt, rider, riderSpeed, slide = -Infinity) {
         for (const d of this.deer) {
             if (d.out) continue;
             d.t += dt;
             const dx = rider.x - d.pos.x, dz = rider.z - d.pos.z, dist = Math.hypot(dx, dz);
             if (d.state === 'watch') {
                 const spook = (SPOOK + riderSpeed * SPOOK_SPEED) * d.nerve;
-                if (dist < spook) this.bolt(d);
+                if (dist < spook || -d.pos.z < slide + 40) this.bolt(d);
                 else this.watch(d, dt, dist, Math.atan2(dx, dz));
             } else if ((d.delay -= dt) <= 0) this.run(d, dt, dx, dz, dist);
+            if (-d.pos.z < slide - 3) d.out = true;      // lost in the cloud
             d.pose();
         }
     }

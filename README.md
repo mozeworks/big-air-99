@@ -22,6 +22,7 @@ browser caching, so edits show up on a normal reload.)
 | `/?demo=rail` | Takes the rail first |
 | `/?demo=chute` | Takes the chute instead of the cliff |
 | `/?demo=late` | Holds the grab into the landing |
+| `/?avalanche` | Sets off an avalanche every run (normally about 1 run in 25) |
 | `/?pose=methodTweak` | Turntable of a rider pose (`ride`, `tuck`, `air`, `flipTuck`, `slide`, `crash`, or a grab name — `method`, `indy`, `tail`, `stiffy` — to animate it) |
 
 ## The course
@@ -40,6 +41,10 @@ seconds a bear can come out of the trees at any moment (about 9 s on average).
 When it grabs you, **mash Space** to fill the bar and fight it off: the bear runs
 for it, you get a bonus and ride on. Too slow and you're mauled. Each bear you
 beat in a run makes the next one stronger and worth more.
+Once in a long while the hill lets go above you: an **avalanche**. Watch it in the
+mirror and outrun it to the finish for a big bonus. If it catches you, you're
+dead: the run's score is gone and a new, uninjured rider starts at the top.
+
 The orange rope line 40 m out (and across the top and bottom) is a hard edge:
 cross it and ski patrol drops you back in the middle of the trail.
 Ski patrol also doesn't allow parking on the run: if you stall out (say, after
@@ -101,6 +106,7 @@ The arrow keys also steer, if you prefer them.
 - `src/xray.js` — the X-ray film.
 - `src/bear.js` — the off-trail bear.
 - `src/deer.js` — deer that watch from the sidelines and bolt if you get close.
+- `src/avalanche.js` — the rare avalanche.
 - `src/debris.js` — gear and board pieces flying off in a crash.
 - `src/rescue.js` — the snowmobile and helicopter rescues.
 - `src/celebrate.js` — the finish-line celebration.

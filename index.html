@@ -34,6 +34,9 @@
     #mash-bar { height: 100%; width: 0; background: #4ade4a; }
     #mash.low #mash-bar { background: #ff3b30; }
     @keyframes mash { 50% { transform: scale(1.06); color: #fff; } }
+    #mirror { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); border: 4px solid #111; outline: 2px solid #fff; display: none; }
+    #mirror.show { display: block; }
+    #mirror div { position: absolute; top: 100%; left: -60px; right: -60px; margin-top: 8px; text-align: center; font: italic 900 22px Impact, 'Arial Black', sans-serif; color: #ff3b30; letter-spacing: 2px; animation: hot .4s steps(2) infinite; }
     .score { font: italic 900 34px Impact, 'Arial Black', sans-serif; }
     .best { font-size: 12px; opacity: 0.85; margin-top: 2px; }
     .health { margin-top: 10px; width: 210px; margin-left: auto; }
@@ -141,6 +144,7 @@
     <div id="trick"></div>
     <div id="slowmo">SLOW-MO</div>
     <div id="mash"><div class="call">MASH SPACE!</div><div class="meter"><div id="mash-bar"></div></div></div>
+    <div id="mirror"><div id="mirror-gap"></div></div>
     <div id="balance"><div id="balance-dot"></div></div>
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
     <div id="toast"></div>

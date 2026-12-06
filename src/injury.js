@@ -155,6 +155,13 @@ export class Body {
         this.save();
     }
 
+    // The last rider didn't make it. Here's a new one.
+    renew() {
+        this.injuries = [];
+        this.daysOff = 0;
+        this.save();
+    }
+
     load() {
         try {
             const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
