@@ -148,7 +148,8 @@ export class Rescue {
     stop() {
         this.active = false;
         this.snowmobile.visible = this.helicopter.visible = false;
-        if (this.rider) this.rider.root.visible = true;
+        // They've taken you with them: Player.reset brings you back.
+        if (this.rider) this.rider.root.visible = false;
         this.hooks.sound?.engine(null);
     }
 

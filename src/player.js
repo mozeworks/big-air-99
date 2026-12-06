@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, normalAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
+import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
@@ -73,6 +73,15 @@ function closestSegSeg(p1, q1, p2, q2, c1, c2) {
 }
 const _bA = new THREE.Vector3(), _bC = new THREE.Vector3(), _bP = new THREE.Vector3(), _bQ = new THREE.Vector3();
 const _r0 = new THREE.Vector3(), _r1 = new THREE.Vector3();
+// Gear flying around inside the tube bounces off its walls and roof.
+// `wasIn`: where it was before this step.
+function keepInPipe(pos, vel, wasIn) {
+    const t = TUBE, s = -pos.z;
+    if (!inTubePipe(wasIn.x, -wasIn.z, wasIn.y) || s < t.sIn - 0.3 || s > t.sOut + 0.3) return;
+    const dx = pos.x - t.x, lim = t.hw - 0.1, top = tubeFloor(s) + t.roof - 1;
+    if (Math.abs(dx) > lim) { pos.x = t.x + Math.sign(dx) * lim; if (vel.x * dx > 0) vel.x *= -0.3; }
+    if (pos.y > top) { pos.y = top; vel.y = Math.min(0, vel.y); }
+}
 const freshGrab = () => ({ held: false, type: null, time: 0, hold: 0, maxTweak: 0, used: false, done: [] });
 
 export class Player {
@@ -101,9 +110,10 @@ export class Player {
     }
 
     // Back to the top, or (s, x given) back on your feet somewhere mid-run.
-    reset(s = START_S, x = 0) {
-        this.pos.set(x, heightAt(x, -s), -s);
-        normalAt(x, -s, this.normal);
+    // `y`: roughly how high you were, to stay in the tube rather than on top of it.
+    reset(s = START_S, x = 0, y = Infinity) {
+        this.pos.set(x, groundAt(x, -s, y), -s);
+        groundNormal(x, -s, y, this.normal);
         this.vel.set(0, 0, 0);
         this.yaw = 0;
         this.switchStance = false;
@@ -141,6 +151,7 @@ export class Player {
         this.bear?.hide();
         this.debris?.clear();
         this.rider.setGear(null);
+        this.rider.root.visible = true;   // a rescue takes you away
         this.rider.flail = 0;
         this.rider.pose = clonePose(POSES.ride);
         this.rider.root.quaternion.identity();
@@ -468,9 +479,11 @@ export class Player {
         this.events.onLand?.(this, quality, info, this.scoreTrick(quality), hurt);
     }
 
-    scoreTrick(quality) {
+    // `step`: spins count to the nearest this many degrees (90 onto a rail,
+    // where you can come in sideways).
+    scoreTrick(quality, step = 180) {
         const grabs = this.grab.done;
-        const spinDeg = Math.round(Math.abs(this.spin) / Math.PI) * 180;
+        const spinDeg = Math.round(Math.abs(this.spin) / DEG / step) * step;
         const flips = Math.round(Math.abs(this.flip) / (Math.PI * 2));
         if (this.airTime < 0.45 && !grabs.length && spinDeg < 180 && !flips) return null;
 
@@ -576,8 +589,24 @@ export class Player {
         else if (this.state === 'ride' && lateral < 0.3 && dy < -0.25 && dy > -1.2) this.startCrash('rail', this.speed * 0.6 + 3);
     }
 
+    // What you did in the air on the way to the rail. Just hopping on isn't a trick.
+    railTrick(flipOff) {
+        const flips = Math.round(Math.abs(this.flip) / (Math.PI * 2));
+        const spun = Math.round(Math.abs(this.spin) / DEG / 90) * 90 >= 180;
+        if (!flips && !spun && !this.grab.done.length) return null;
+        return this.scoreTrick(flipOff > 35 * DEG ? 'sketchy' : 'clean', 90);
+    }
+
     startRail(r, t) {
         this.endGrab();
+        // Same rule as landing on snow: board under you, or you go down.
+        const flipOff = Math.abs(wrapAngle(this.flip));
+        if (flipOff > 65 * DEG) {
+            this.startCrash('flip', Math.max(0, -this.vel.y) + Math.hypot(this.vel.x, this.vel.z) * 0.18 + 2);
+            return;
+        }
+        const trick = this.railTrick(flipOff);
+        this.flip = this.flipVel = this.spinVel = 0;
         const railYaw = Math.atan2(-r.dir.x, -r.dir.z);
         const along = Math.abs(Math.cos(wrapAngle(this.yaw - railYaw)));
         const type = along > 0.6 ? '50-50' : 'Boardslide';
@@ -586,7 +615,7 @@ export class Player {
         const options = [railYaw + offset, railYaw + offset + Math.PI];
         this.yaw = options.reduce((a, b) => Math.abs(wrapAngle(b - this.yaw)) < Math.abs(wrapAngle(a - this.yaw)) ? b : a);
         this.state = 'rail';
-        this.rail = { r, t, type, speed: Math.max(3, this.vel.dot(r.dir)), dist: 0, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
+        this.rail = { r, t, type, speed: Math.max(3, this.vel.dot(r.dir)), dist: 0, trick, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
         this.charge = 0;
         this.events.onRailStart?.(this);
     }
@@ -628,8 +657,13 @@ export class Player {
 
     exitRail(popped) {
         const rail = this.rail;
-        const points = Math.round((100 + rail.dist * 45 * (rail.type === 'Boardslide' ? 1.3 : 1)) / 10) * 10;
-        this.events.onRail?.(this, { name: rail.type, points, dist: rail.dist });
+        const grind = Math.round((100 + rail.dist * 45 * (rail.type === 'Boardslide' ? 1.3 : 1)) / 10) * 10;
+        // The trick onto it pays out with the grind, if you held on.
+        const { trick } = rail;
+        this.events.onRail?.(this, {
+            name: trick ? `${trick.name} to ${rail.type}` : rail.type,
+            points: grind + (trick?.points ?? 0), dist: rail.dist,
+        });
         this.railCooldown = 0.6;
         this.pos.y += 0.05;
         this.leaveGround(popped);
@@ -660,13 +694,16 @@ export class Player {
         let x = Math.min(edge, Math.max(-edge, this.pos.x));
         // Not halfway up the quarter pipe wall: at its foot.
         if (s > QP.s0 && s < QP.s1) x = Math.max(x, QP.x0 + 1);
+        // Went down in the tube: get up in the tube, clear of its walls.
+        const inPipe = inTubePipe(this.pos.x, s, this.pos.y);
+        if (inPipe) x = Math.min(TUBE.x + TUBE.hw - 0.5, Math.max(TUBE.x - TUBE.hw + 0.5, x));
         // Not standing in a rail either, or just uphill of its end: beside
         // it, or pushing off takes your legs out again.
-        for (const r of this.course.rails) {
+        else for (const r of this.course.rails) {
             if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - r.a.x) < 1.3) x = r.a.x - Math.sign(r.a.x) * 1.3;
         }
         const beaten = this.bearsBeaten;   // same run
-        this.reset(s, x);
+        this.reset(s, x, inPipe ? this.pos.y : Infinity);
         this.bearsBeaten = beaten;
     }
 
@@ -867,10 +904,16 @@ export class Player {
         this.events.onCrash?.(this, type, energy);
     }
 
+    // Loose gear keeps falling after the body has settled (behind the crash
+    // report, during a rescue), so this is also called from the main loop.
+    stepGear(dt) {
+        this.debris.update(dt, (x, z, y) => groundAt(x, z, y + 0.3), keepInPipe);
+    }
+
     stepCrash(dt) {
         this.crashT += dt;
         const ground = (x, z) => groundAt(x, z, this.pos.y + 0.5);
-        this.debris.update(dt, ground);
+        this.stepGear(dt);
         const v = this.vel;
         const groundY = ground(this.pos.x, this.pos.z);
         if (this.pos.y > groundY + 0.05) {

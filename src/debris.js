@@ -12,6 +12,7 @@ export class Debris {
         this.pieces = [];
         this._q = new THREE.Quaternion();
         this._axis = new THREE.Vector3();
+        this._prev = new THREE.Vector3();
     }
 
     // Copy `source` (a mesh or group on the rider) into the world at its
@@ -50,15 +51,18 @@ export class Debris {
         return halves;
     }
 
-    update(dt, groundAt) {
+    // groundAt(x, z, y); contain(pos, vel, previous pos) keeps a piece inside walls.
+    update(dt, groundAt, contain) {
         for (const p of this.pieces) {
             if (p.resting) continue;
             p.vel.y -= G * dt;
             p.vel.multiplyScalar(1 - 0.15 * dt);
+            this._prev.copy(p.obj.position);
             p.obj.position.addScaledVector(p.vel, dt);
+            contain?.(p.obj.position, p.vel, this._prev);
             this._q.setFromAxisAngle(p.axis, p.spin * dt);
             p.obj.quaternion.premultiply(this._q);
-            const gy = groundAt(p.obj.position.x, p.obj.position.z) + 0.05;
+            const gy = groundAt(p.obj.position.x, p.obj.position.z, p.obj.position.y) + 0.05;
             if (p.obj.position.y < gy) {
                 p.obj.position.y = gy;
                 // Bounce a little, scrub speed, slow the spin.

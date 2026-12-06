@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, TUBE, tubeFloor, groundAt } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, Blood, Flurries } from './fx.js';
@@ -273,7 +273,13 @@ function game() {
         // Left hand steers (WASD, arrows also work), right hand grabs.
         Space: 'jump', KeyH: 'method', KeyJ: 'indy', KeyK: 'tail', KeyL: 'stiffy',
     };
+    // Cmd+C, Ctrl+S and friends belong to the browser, not the game.
+    const shortcut = e => e.metaKey || e.ctrlKey || e.altKey;
+    const releaseAll = () => { for (const k in input) input[k] = false; };
     addEventListener('keydown', e => {
+        // A Mac never reports keys let go while Cmd is down, so let go of them all now.
+        if (e.key === 'Meta') releaseAll();
+        if (shortcut(e)) return;
         if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
         if (e.repeat) return;
         if (e.code === 'Space') player.struggle();   // only does anything with a bear on you
@@ -300,7 +306,7 @@ function game() {
         }
     });
     addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
-    addEventListener('blur', () => { for (const k in input) input[k] = false; });
+    addEventListener('blur', releaseAll);
 
     function keepRiding() {
         hidePanel();
@@ -546,7 +552,7 @@ function game() {
             // way in, so the camera follows them through the pipe instead of
             // sitting up on the hill looking at the snow over it.
             const T = TUBE;
-            const inTube = p.state !== 'crashed' && p.s > T.sIn - 16 && p.s < T.sOut + 0.5
+            const inTube = p.s > T.sIn - 16 && p.s < T.sOut + 0.5
                 && Math.abs(p.pos.x - T.x) < T.R && p.pos.y < tubeFloor(p.s) + T.roof - 0.4;
             cam.tube = cam.snap ? +inTube : (cam.tube || 0) + (+inTube - (cam.tube || 0)) * (1 - Math.exp(-5 * dt));
             if (cam.tube > 0.001) {
@@ -723,6 +729,11 @@ function game() {
         const c = replay.center.lerp(_p, 1 - Math.exp(-3 * real));
         camera.position.set(c.x + Math.sin(replay.spin) * 9, 0, c.z + Math.cos(replay.spin) * 9);
         camera.position.y = Math.max(c.y + 3, heightAt(camera.position.x, camera.position.z) + 1.6);
+        // In the tube there's no room to orbit: follow from just up the pipe.
+        if (inTubePipe(_p.x, -_p.z, _p.y)) {
+            const cs = -_p.z - 4.5;
+            camera.position.set(TUBE.x + (_p.x - TUBE.x) * 0.4, tubeFloor(cs) + 1.9, -cs);
+        }
         cam.look.lerp(_p.clone().setY(_p.y + 0.6), 1 - Math.exp(-8 * real));
         camera.lookAt(cam.look);
         camera.fov += (50 - camera.fov) * Math.min(1, real * 3);
@@ -740,6 +751,13 @@ function game() {
     });
     function startRescue(result) {
         const r = player.rider;
+        // Down in the tube: they've slid you out of the bottom of it first.
+        if (inTubePipe(player.pos.x, player.s, player.pos.y)) {
+            const out = tmp.set(TUBE.x, 0, -(TUBE.sLip + 8));
+            out.y = heightAt(out.x, out.z);
+            r.root.position.add(tmp2.subVectors(out, player.pos));
+            player.pos.copy(out);
+        }
         r.pose = clonePose(POSES.crash);                  // slumped in the snow until they load him
         r.flail = 0;
         r.update(time);
@@ -748,6 +766,7 @@ function game() {
         toast(rescue.kind === 'helicopter' ? 'Medevac on the way' : 'Ski patrol on the way', true);
     }
     function stepRescue(real) {
+        player.stepGear(real);
         rescue.update(real);
         if (!rescue.active) return;
         camera.position.copy(rescue.camPos);
@@ -808,6 +827,7 @@ function game() {
     }
 
     addEventListener('keydown', e => {
+        if (shortcut(e)) return;
         const skip = e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape';
         if (replay.active && skip) {
             e.stopImmediatePropagation();
@@ -878,10 +898,13 @@ function game() {
             if (player.state === 'ready' && (input.up || input.down || input.left || input.right)) $('title').classList.remove('show');
             player.update(dt, input, time);
             if (player.state !== 'ready') record(time);
-        } else if (demo && (demoWait += real) > 3) {
-            demoWait = 0;
-            if (body.hospitalized) body.rehab();
-            restart();
+        } else {
+            if (player.state === 'crashed') player.stepGear(dt);
+            if (demo && (demoWait += real) > 3) {
+                demoWait = 0;
+                if (body.hospitalized) body.rehab();
+                restart();
+            }
         }
 
         // Spray off the board edge while carving or braking.
@@ -899,7 +922,7 @@ function game() {
 
         const gy = player.groundY;
         const n = normalAt(player.pos.x, player.pos.z, tmp2);
-        shadow.update(player.pos.x, gy, player.pos.z, n, Math.max(0, player.pos.y - gy), player.yaw);
+        shadow.update(player.pos.x, gy, player.pos.z, n, player.rider.root.visible ? Math.max(0, player.pos.y - gy) : 99, player.yaw);
 
         updateCamera(real, time);
 
