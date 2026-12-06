@@ -37,6 +37,9 @@ celebrate.
 You're free to explore the trees off the groomed run — but that's **bear
 country**. The HUD warns you while you're off-trail, and after a couple of
 seconds a bear can come out of the trees at any moment (about 9 s on average).
+When it grabs you, **mash Space** to fill the bar and fight it off: the bear runs
+for it, you get a bonus and ride on. Too slow and you're mauled. Each bear you
+beat in a run makes the next one stronger and worth more.
 The orange rope line 40 m out (and across the top and bottom) is a hard edge:
 cross it and ski patrol drops you back in the middle of the trail.
 Ski patrol also doesn't allow parking on the run: if you stall out (say, after

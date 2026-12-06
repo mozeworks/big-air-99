@@ -33,6 +33,11 @@ const GRAB_KEYS = ['method', 'indy', 'tail', 'stiffy'];
 const GRAB_NAMES = { method: 'Method', indy: 'Indy', tail: 'Tail Grab', stiffy: 'Stiffy' };
 // Bears off-trail: seconds of grace, then chance per second.
 const BEAR_GRACE = 2, BEAR_RATE = 0.12;
+// It grabs you: mash Space to fill the meter and break free. Each press adds
+// MASH_GAIN, the bear pulls it back down by MASH_DRAIN a second (more for each
+// one you've already beaten this run). Roughly: 6 presses a second wins.
+const MASH_START = 0.35, MASH_GAIN = 0.09, MASH_DRAIN = 0.35, MASH_HARDER = 0.06, MASH_HARDER_MAX = 0.18;
+const MASH_GRACE = 0.6, MASH_LIMIT = 5, BEAR_POINTS = 1000;
 const NO_INPUT = { left: false, right: false, up: false, down: false, jump: false };
 // Stuck: riding but getting no further down the hill (stalled on a flat,
 // rocking back and forth in a dip) for STUCK_TIME s. Traversing sideways
@@ -126,6 +131,9 @@ export class Player {
         this.qpAir = null;
         this.layout = 0;
         this.bearing = false;
+        this.grapple = null;
+        this.mashLock = 0;
+        this.bearsBeaten = 0;
         this.offTrail = false;
         this.offTrailT = 0;
         this.stuckT = 0;
@@ -157,6 +165,7 @@ export class Player {
         const eff = this.body.effects;
         this.course.barrels.update(dt);
         this._prev.copy(this.pos);
+        if (this.bear.fleeing) this.bear.stepFlee(dt, heightAt);
 
         if (this.state === 'ready') {
             if (input.up || input.down || input.left || input.right) {
@@ -167,9 +176,13 @@ export class Player {
             this.stepCrash(dt);
             // Went down some other way with a bear coming: it still gets to you.
             if (this.bear.active && this.bear.update(dt, this.pos, heightAt)) this.bear.hold();
+        } else if (this.state === 'grapple') {
+            this.stepGrapple(dt);
         } else {
             // Once a bear is coming you've lost control: just ride it out.
-            const ctl = this.bearing ? NO_INPUT : input;
+            // Just after a fight, leftover mashing doesn't count as ollies.
+            this.mashLock = Math.max(0, this.mashLock - dt);
+            const ctl = this.bearing ? NO_INPUT : this.mashLock > 0 ? { ...input, jump: false } : input;
             const h = dt / SUBSTEPS;
             for (let i = 0; i < SUBSTEPS; i++) {
                 if (this.state === 'ride') this.stepGround(h, ctl, eff);
@@ -652,7 +665,9 @@ export class Player {
         for (const r of this.course.rails) {
             if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - r.a.x) < 1.3) x = r.a.x - Math.sign(r.a.x) * 1.3;
         }
+        const beaten = this.bearsBeaten;   // same run
         this.reset(s, x);
+        this.bearsBeaten = beaten;
     }
 
     get boardSnapped() {
@@ -671,13 +686,7 @@ export class Player {
             if (x > BOUNDS.x) { this.pos.x = Math.sign(this.pos.x) * BOUNDS.x; this.vel.x = 0; }
             if (s < BOUNDS.sMin || s > BOUNDS.sMax) { this.pos.z = -Math.min(BOUNDS.sMax, Math.max(BOUNDS.sMin, s)); this.vel.z = 0; }
             if (this.state === 'ride') this.pos.y = this.groundY;
-            if (this.bear.update(dt, this.pos, heightAt)) {
-                this.bear.hold();
-                // Knocked away from the bear.
-                const away = this._a.subVectors(this.pos, this.bear.root.position).setY(0).normalize();
-                this.vel.addScaledVector(away, 4).y += 2;
-                this.startCrash('bear', 9 + Math.random() * 3);
-            }
+            if (this.bear.update(dt, this.pos, heightAt)) this.startGrapple();
             return;
         }
         if (x > BOUNDS.x || s < BOUNDS.sMin || s > BOUNDS.sMax) {
@@ -697,6 +706,89 @@ export class Player {
             this.endGrab();
             this.events.onBear?.(this);
         }
+    }
+
+    // ------------------------------------------------------------ bear fight
+
+    startGrapple() {
+        this.endGrab();
+        this.bear.hold();
+        this.state = 'grapple';
+        const dir = this.bear.root.position.clone().sub(this.pos).setY(0);
+        if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
+        this.grapple = { meter: MASH_START, t: 0, hit: 0, dir: dir.normalize(), out: null };
+        this.charge = this.layout = this.lean = 0;
+        this.flip = this.flipVel = this.spin = this.spinVel = 0;
+        this.qpAir = null;
+        this.events.onGrapple?.(this);
+    }
+
+    // One press of Space.
+    struggle() {
+        const g = this.grapple;
+        if (this.state !== 'grapple') return;
+        g.meter = Math.min(1, g.meter + MASH_GAIN);
+        g.hit = 1;
+        this.events.onStruggle?.(this);
+    }
+
+    stepGrapple(dt) {
+        const g = this.grapple, v = this.vel;
+        g.t += dt;
+        g.hit = Math.max(0, g.hit - dt * 6);
+        // Dragged to a stop (and down to the snow, if it caught you in the air).
+        const k = Math.exp(-5 * dt);
+        v.x *= k; v.z *= k;
+        v.y -= G * dt;
+        const nx = this.pos.x + v.x * dt, nz = this.pos.z + v.z * dt;
+        if (Math.abs(nx) > BOUNDS.x || -nz < BOUNDS.sMin || -nz > BOUNDS.sMax || this.course.treeNear(nx, this.pos.y, nz)) v.x = v.z = 0;
+        else { this.pos.x = nx; this.pos.z = nz; }
+        this.pos.y += v.y * dt;
+        const gy = this.groundY;
+        if (this.pos.y <= gy) { this.pos.y = gy; v.y = 0; }
+        groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
+        // Swing round to face downhill and back toward the run, ready to go.
+        if (g.out === null && g.t > 0.5) g.out = this.clearWay();
+        this.yaw += wrapAngle((g.out ?? Math.sign(this.pos.x) * 0.5) - this.yaw) * Math.min(1, 3 * dt);
+        this.bear.wrestle(dt, this.pos, g, heightAt);
+
+        if (g.meter >= 1) { this.winGrapple(); return; }   // before it drains: a full bar is a win
+        if (g.t > MASH_GRACE) g.meter -= (MASH_DRAIN + Math.min(MASH_HARDER_MAX, this.bearsBeaten * MASH_HARDER)) * dt;
+        if (g.meter <= 0 || g.t > MASH_LIMIT) this.loseGrapple();
+    }
+
+    // The heading closest to "downhill, back toward the run" with no tree
+    // in the first stretch.
+    clearWay() {
+        const side = Math.sign(this.pos.x) || 1;
+        let best = side * 0.5, far = -1;
+        for (const a of [0.5, 0.3, 0.7, 0.1, 0.9, -0.1, 1.1, -0.3, 1.3]) {
+            const yaw = side * a;
+            let d = 0;
+            for (; d < 12; d += 0.5) if (this.course.treeNear(this.pos.x - Math.sin(yaw) * d, this.pos.y, this.pos.z - Math.cos(yaw) * d)) break;
+            if (d > far) { far = d; best = yaw; }
+        }
+        return best;
+    }
+
+    winGrapple() {
+        this.bear.flee(this.grapple.dir);
+        this.grapple = null;
+        this.bearing = false;
+        this.rider.flail = 0;
+        this.bearsBeaten++;
+        this.offTrailT = -6;       // a head start before the next one
+        this.mashLock = 0.6;
+        this.state = 'ride';
+        this.forward(this.vel).multiplyScalar(6);
+        this.events.onBearBeaten?.(this, { name: 'Bear Fought Off', points: BEAR_POINTS * this.bearsBeaten });
+    }
+
+    loseGrapple() {
+        // Knocked away from the bear.
+        this.vel.addScaledVector(this.grapple.dir, -4).y += 2;
+        this.grapple = null;
+        this.startCrash('bear', 9 + Math.random() * 3);
     }
 
     returnToTrail() {
@@ -833,6 +925,22 @@ export class Player {
 
         const flip = this.switchStance ? Math.PI : 0;
         const yawQ = this._q.setFromAxisAngle(UP, this.yaw);
+
+        if (this.state === 'grapple') {
+            // Thrown around in its arms, flailing harder as you get loose.
+            const g = this.grapple;
+            const shake = Math.sin(time * 16) * 0.13 + Math.sin(time * 9.3) * 0.08;
+            // It holds you up, so on a steep side slope you don't lean out with the hill.
+            const want = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.7).normalize()).multiply(yawQ)
+                .multiply(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, shake * (1 + g.hit)))
+                .multiply(new THREE.Quaternion().setFromAxisAngle(UP, flip));
+            root.quaternion.slerp(want, 1 - Math.exp(-12 * dt));
+            root.position.copy(this.pos);
+            rider.flail = 0.35 + g.meter * 0.5 + g.hit * 0.3;
+            rider.blendTo(POSES.crouch, 10, dt);
+            rider.update(time);
+            return;
+        }
 
         if (this.state === 'rail') {
             const dir = this.rail.r.dir;

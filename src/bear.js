@@ -43,6 +43,8 @@ export class Bear {
         scene.add(this.root);
         this.t = 0;
         this.active = false;
+        this.fleeing = false;
+        this.away = new THREE.Vector3();
     }
 
     // Start a charge from `from` toward a moving target. Returns nothing; call
@@ -53,6 +55,7 @@ export class Bear {
         this.duration = duration;
         this.t = 0;
         this.active = true;
+        this.fleeing = false;
         this.root.visible = true;
     }
 
@@ -82,8 +85,51 @@ export class Bear {
     // Freeze in the reared-up pose (used while the crash plays out).
     hold() { this.active = false; }
 
+    // Reared up with its paws on the rider. `g` is the fight: which way the
+    // bear is from him, how close he is to getting loose, and how recently
+    // he landed one (it rocks back).
+    wrestle(dt, target, g, groundAt) {
+        this.t += dt;
+        // Rearing swings its chest back behind its feet, so step right in to
+        // get its paws on him.
+        const p = this.root.position, near = 0.5 + g.meter * 0.12 + g.hit * 0.12;
+        const reach = REACH + (near - REACH) * Math.min(1, g.t / 0.25);
+        p.x = target.x + g.dir.x * reach;
+        p.z = target.z + g.dir.z * reach;
+        // Level with him on a steep side slope, not towering over or below.
+        p.y = Math.min(target.y + 0.25, Math.max(target.y - 0.25, groundAt(p.x, p.z)));
+        this.root.rotation.y = Math.atan2(-g.dir.x, -g.dir.z) + Math.sin(this.t * 7) * 0.12;
+        this.body.rotation.x = -0.9 - g.hit * 0.2 + Math.sin(this.t * 11) * 0.06;
+        this.head.rotation.x = Math.sin(this.t * 14) * 0.3;
+        this.legs[0].rotation.x = -0.7 + Math.sin(this.t * 13) * 0.5;
+        this.legs[1].rotation.x = -0.7 - Math.sin(this.t * 13) * 0.5;
+    }
+
+    // Had enough: turn round and run off the way `dir` points.
+    flee(dir) {
+        this.active = false;
+        this.fleeing = true;
+        this.t = 0;
+        this.away.copy(dir);
+    }
+
+    stepFlee(dt, groundAt) {
+        this.t += dt;
+        const p = this.root.position;
+        p.addScaledVector(this.away, Math.min(11, this.t * 16) * dt);
+        p.y = groundAt(p.x, p.z);
+        const turn = Math.atan2(this.away.x, this.away.z) - this.root.rotation.y;
+        this.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, 9 * dt);
+        this.body.rotation.x *= Math.exp(-8 * dt);
+        this.head.rotation.x = 0.2;
+        const gallop = Math.sin(this.t * 20);
+        this.legs.forEach((leg, i) => { leg.rotation.x = (i % 2 ? 1 : -1) * gallop * 0.8; });
+        if (this.t > 3) this.hide();
+    }
+
     hide() {
         this.active = false;
+        this.fleeing = false;
         this.root.visible = false;
     }
 

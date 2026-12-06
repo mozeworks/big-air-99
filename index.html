@@ -27,6 +27,13 @@
     #oob.show { opacity: 1; animation: blink 0.6s steps(2) infinite; }
     #balance-dot { position: absolute; top: -6px; width: 6px; height: 22px; margin-left: -3px; background: #111; border: 2px solid #fff; left: 50%; }
     #balance::after { content: 'BALANCE ← →'; position: absolute; top: 18px; left: 0; right: 0; text-align: center; font: bold 11px Verdana; letter-spacing: 3px; }
+    #mash { position: absolute; top: 12%; left: 50%; width: 320px; margin-left: -160px; text-align: center; opacity: 0; }
+    #mash.show { opacity: 1; }
+    #mash .call { font: italic 900 40px/1.2 Impact, 'Arial Black', sans-serif; color: #ffe14a; letter-spacing: 2px; animation: mash .18s steps(2) infinite; }
+    #mash .meter { height: 20px; border: 3px solid #fff; background: #000a; }
+    #mash-bar { height: 100%; width: 0; background: #4ade4a; }
+    #mash.low #mash-bar { background: #ff3b30; }
+    @keyframes mash { 50% { transform: scale(1.06); color: #fff; } }
     .score { font: italic 900 34px Impact, 'Arial Black', sans-serif; }
     .best { font-size: 12px; opacity: 0.85; margin-top: 2px; }
     .health { margin-top: 10px; width: 210px; margin-left: auto; }
@@ -133,6 +140,7 @@
     </div>
     <div id="trick"></div>
     <div id="slowmo">SLOW-MO</div>
+    <div id="mash"><div class="call">MASH SPACE!</div><div class="meter"><div id="mash-bar"></div></div></div>
     <div id="balance"><div id="balance-dot"></div></div>
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
     <div id="toast"></div>

@@ -91,7 +91,9 @@ function game() {
     let best = 0;
     try { best = Number(localStorage.getItem('snowboard.best') || 0); } catch { }
 
+    const FIGHT_CAM = 5;   // how far off the camera stands from a bear fight
     const cam = {
+        fight: new THREE.Vector3(),
         mode: 'chase', cinematic: true,
         photoPos: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1),
         look: new THREE.Vector3(), snap: true, shake: 0,
@@ -172,8 +174,34 @@ function game() {
         },
         onBear(p) {
             sound.bear();
-            showTrick({ name: 'BEAR!', points: 0 }, 'crash');
+            showTrick({ name: 'BEAR!', points: 0 }, 'rail');
             cam.shake = 0.6;
+        },
+        onGrapple(p) {
+            // Watch it from the side, from whichever angle the trees block least.
+            const side = Math.atan2(p.grapple.dir.x, p.grapple.dir.z) + Math.PI / 2;
+            let bestCost = Infinity;
+            for (const off of [0, Math.PI, 0.5, -0.5, Math.PI + 0.5, Math.PI - 0.5, 0.9, -0.9, Math.PI + 0.9, Math.PI - 0.9]) {
+                const x = Math.sin(side + off), z = Math.cos(side + off);
+                let cost = Math.abs(Math.sin(off));
+                for (let d = 1.5; d <= FIGHT_CAM; d += 0.5) if (course.inBranches(p.pos.x + x * d, p.pos.z + z * d, 0.8)) cost += 2;
+                if (heightAt(p.pos.x + x * FIGHT_CAM, p.pos.z + z * FIGHT_CAM) > p.pos.y + 1.5) cost += 1;
+                if (cost < bestCost) { bestCost = cost; cam.fight.set(x * FIGHT_CAM, 0, z * FIGHT_CAM); }
+            }
+            sound.bear();
+            cam.mode = 'chase';
+            cam.shake = 0.8;
+            $('trick').classList.remove('pop');
+        },
+        onStruggle() {
+            sound.struggle();
+            cam.shake = Math.max(cam.shake, 0.3);
+        },
+        onBearBeaten(p, trick) {
+            sound.bearYelp();
+            sound.trick(trick.points);
+            runScore += trick.points;
+            showTrick(trick, 'rail');
         },
         onCrash(p, type, energy) {
             sound.crash(type, Math.min(1, Math.max(0, (energy - 6) / 10)), body.hospitalized);
@@ -248,6 +276,7 @@ function game() {
     addEventListener('keydown', e => {
         if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
         if (e.repeat) return;
+        if (e.code === 'Space') player.struggle();   // only does anything with a bear on you
         // Restart lives on Backspace, out of reach of the WASD hand.
         if (e.code === 'Backspace') { e.preventDefault(); restart(); }
         if (e.code === 'KeyG' && $('title').classList.contains('show') && !panelOpen()) setStance(!goofy);
@@ -469,6 +498,13 @@ function game() {
             tmp.copy(p.pos); tmp.y += 0.6;
             cam.look.lerp(tmp, 1 - Math.exp(-14 * dt));
             camera.fov += (48 - camera.fov) * Math.min(1, dt * 4);
+        } else if (p.state === 'grapple') {
+            tmp2.copy(p.pos).add(cam.fight);
+            tmp2.y = Math.max(p.pos.y + 1.8, heightAt(tmp2.x, tmp2.z) + 1.2);
+            camera.position.lerp(tmp2, 1 - Math.exp(-7 * dt));
+            tmp.copy(p.pos).addScaledVector(p.grapple.dir, 0.4); tmp.y += 1.1;
+            cam.look.lerp(tmp, 1 - Math.exp(-10 * dt));
+            camera.fov += (55 - camera.fov) * Math.min(1, dt * 4);
         } else {
             const hv = Math.hypot(p.vel.x, p.vel.z);
             // Quarter pipe: your direction flips every hit, so ease into a
@@ -629,6 +665,7 @@ function game() {
         replay.center = f.find(fr => fr.t >= replay.cursor).pos.clone();
         replay.spin = Math.atan2(player.vel.x, player.vel.z) + Math.PI / 2;
         replay.active = true;
+        replay.age = 0;
         replay.done = done;
         document.body.classList.add('replaying');
     }
@@ -669,6 +706,7 @@ function game() {
     }
 
     function stepReplay(real) {
+        replay.age += real;
         replay.cursor += real * REPLAY_SPEED;
         if (replay.cursor >= replay.end) return endReplay();
         const f = replay.frames;
@@ -773,6 +811,8 @@ function game() {
         const skip = e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape';
         if (replay.active && skip) {
             e.stopImmediatePropagation();
+            // Still hammering Space from the bear? That's not a skip.
+            if (e.code === 'Space' && (e.repeat || replay.age < 0.8)) return;
             endReplay();
         } else if (rescue.active && skip) {
             e.stopImmediatePropagation();
@@ -876,6 +916,12 @@ function game() {
         const warn = next && toNext < 160 && player.state === 'ride';
         $('lip').textContent = warn ? `${next.name} ${Math.round(toNext)} m · MAX ${next.maxKmh}` : '';
         $('speed').parentElement.classList.toggle('hot', !!warn && kmh > next.maxKmh);
+        const fight = player.grapple;
+        $('mash').classList.toggle('show', !!fight);
+        if (fight) {
+            $('mash-bar').style.width = `${Math.max(0, fight.meter) * 100}%`;
+            $('mash').classList.toggle('low', fight.meter < 0.25);
+        }
         $('balance').classList.toggle('show', player.state === 'rail');
         $('oob').classList.toggle('show', player.offTrail && !player.bearing && player.state !== 'crashed');
         if (player.state === 'rail') $('balance-dot').style.left = `${50 + player.rail.balance * 50}%`;

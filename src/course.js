@@ -609,6 +609,10 @@ export function buildCourse(scene) {
     return {
         rails,
         barrels,
+        // Is (x, z) among a tree's branches? For placing cameras.
+        inBranches(x, z, margin = 0.5) {
+            return trees.some(t => Math.hypot(t.x - x, t.z - z) < 1.9 * t.scale + margin);
+        },
         treeNear(x, y, z) {
             const b = Math.floor(-z / 10);
             for (const k of [b - 1, b, b + 1]) {

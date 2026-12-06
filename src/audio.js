@@ -390,6 +390,24 @@ export class Sound {
         this.voice(t + 0.15, 0.4, 0.3, 260, 360, 'o');
     }
 
+    // One shove while the bear has hold of you: a thud and a grunt.
+    struggle() {
+        if (!this.ctx) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.25;
+        this.tone(t, 0.09, 0.35, 'sine', 170 * j, 70);
+        this.burst(t, 0.06, 0.3, 'lowpass', 1100 * j, 1);
+        if (Math.random() < 0.35) this.voice(t, 0.12, 0.2, 210 * j, 160, 'o');
+    }
+
+    // The bear giving up: a yelp, then whimpering off.
+    bearYelp() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 0.22, 0.5, 420, 250, 'a');
+        this.voice(t + 0.3, 0.18, 0.3, 360, 230, 'o');
+        this.voice(t + 0.55, 0.18, 0.2, 330, 210, 'o');
+    }
+
     // Rescue vehicles: a two-stroke snowmobile buzz or a helicopter's rotor
     // chop. engine(kind) starts one (null stops it); engineLevel(k) sets how
     // loud it is (0..1, by distance) and how hard it's working.
