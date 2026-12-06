@@ -408,6 +408,15 @@ export class Sound {
         this.voice(t + 0.55, 0.18, 0.2, 330, 210, 'o');
     }
 
+    // A startled deer: a sharp snort, then hooves off through the snow.
+    deer() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.burst(t, 0.12, 0.35, 'bandpass', 1300, 1.2);
+        this.burst(t + 0.03, 0.2, 0.16, 'highpass', 3000, 0.8);
+        for (let i = 0; i < 5; i++) this.burst(t + 0.2 + i * 0.19, 0.06, 0.28 * (1 - i / 6), 'lowpass', 260, 1);
+    }
+
     // Rescue vehicles: a two-stroke snowmobile buzz or a helicopter's rotor
     // chop. engine(kind) starts one (null stops it); engineLevel(k) sets how
     // loud it is (0..1, by distance) and how hard it's working.

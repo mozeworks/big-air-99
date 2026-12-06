@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, Blood, Flurries } from './fx.js';
 import { xraySVG } from './xray.js';
 import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
+import { Herd } from './deer.js';
 import { Sound } from './audio.js';
 import { POSES, GRABS, Rider, clonePose, blendPose } from './rider.js';
 
@@ -226,6 +227,7 @@ function game() {
             sound.patrol();
             player.reset();
             course.barrels.reset();
+            herd.reset();
             blood.clear();
             replay.frames.length = 0;
             replay.crashIndex = -1;
@@ -251,7 +253,15 @@ function game() {
     const player = new Player(scene, course, body, events);
     // Tumbling barrels thud as they bounce; quieter the further away they are.
     course.barrels.onImpact = (k, at) => sound.bonk(k * Math.min(1, 12 / (8 + at.distanceTo(player.pos))), k > 0.4);
-    window.__game = { player, body, cam, course, sound, blood };
+    // Deer watching from the edge of the trees. Not up the quarter pipe, and
+    // not in front of the signs along the tree line (see buildBoundary).
+    const herd = new Herd(scene, heightAt, course, COURSE_HALF_WIDTH, (x, s) => {
+        const toSign = ((s - (x < 0 ? 60 : 105)) % 90 + 90) % 90;
+        return s > 30 && !inQuarterPipe(x, s) && Math.min(toSign, 90 - toSign) > 2;
+    });
+    herd.onBolt = () => sound.deer();
+    herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
+    window.__game = { player, body, cam, course, sound, blood, herd };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -336,6 +346,7 @@ function game() {
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
+        herd.reset();
         blood.clear();
         replay.frames.length = 0;
         replay.crashIndex = -1;
@@ -655,6 +666,7 @@ function game() {
             debris: player.debris.snapshot(),
             blood: blood.snapshot(),
             barrels: course.barrels.snapshot(),
+            deer: herd.snapshot(),
         });
         while (replay.frames.length && replay.frames[0].t < time - REPLAY_SECONDS) {
             replay.frames.shift();
@@ -709,6 +721,7 @@ function game() {
         player.debris.restore(a.debris);
         blood.showAt(t, a.blood);
         course.barrels.restore(a.barrels);
+        herd.restore(a.deer);
     }
 
     function stepReplay(real) {
@@ -878,6 +891,7 @@ function game() {
             renderer.render(scene, camera);
             return;
         }
+        herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed);
         if (celebration.active) {
             stepCelebration(real);
             spray.update(real);

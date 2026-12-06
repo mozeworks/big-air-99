@@ -100,6 +100,7 @@ The arrow keys also steer, if you prefer them.
 - `src/injury.js` — injury model and persistence.
 - `src/xray.js` — the X-ray film.
 - `src/bear.js` — the off-trail bear.
+- `src/deer.js` — deer that watch from the sidelines and bolt if you get close.
 - `src/debris.js` — gear and board pieces flying off in a crash.
 - `src/rescue.js` — the snowmobile and helicopter rescues.
 - `src/celebrate.js` — the finish-line celebration.
