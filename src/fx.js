@@ -170,3 +170,109 @@ export class Flurries {
         this.points.material.opacity = 0.85 * k;
     }
 }
+
+// Blood: red droplets that fly, fall and, where they land, leave a small
+// splat on the snow (a pooled InstancedMesh, oldest splats get recycled).
+// `bleed` keeps a trickle going from a moving point for a moment, so a body
+// sliding after an attack leaves a trail.
+export class Blood {
+    constructor(scene, groundAt, normalAt, max = 700, maxDecals = 140) {
+        this.max = max; this.groundAt = groundAt; this.normalAt = normalAt;
+        this.pos = new Float32Array(max * 3);
+        this.vel = new Float32Array(max * 3);
+        this.life = new Float32Array(max);
+        this.next = 0;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+        this.points = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xb0061c, size: 0.2, sizeAttenuation: true, depthWrite: false }));
+        this.points.frustumCulled = false;
+        scene.add(this.points);
+        for (let i = 0; i < max; i++) this.pos[i * 3 + 1] = -1e5;
+
+        this.maxDecals = maxDecals; this.dn = 0;
+        this.decals = new THREE.InstancedMesh(
+            new THREE.CircleGeometry(1, 10),
+            new THREE.MeshBasicMaterial({ color: 0x8e0516, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }),
+            maxDecals,
+        );
+        this.decals.frustumCulled = false;
+        this.decals.renderOrder = 1;
+        scene.add(this.decals);
+        this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion();
+        this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._z = new THREE.Vector3(0, 0, 1);
+        this.clearDecals();
+        this.bleedT = 0; this.src = null;
+    }
+
+    // A fan of droplets thrown along `dir` (world, roughly horizontal).
+    burst(origin, dir, count = 120, speed = 6) {
+        for (let n = 0; n < count; n++) this._emit(origin, dir, speed * (0.3 + Math.random() * 0.9), 2 + Math.random() * 4);
+    }
+
+    // Keep dripping from `src` (a live Vector3) for `seconds`.
+    bleed(src, seconds = 1.6) { this.src = src; this.bleedT = seconds; }
+
+    _emit(o, dir, speed, up) {
+        const i = this.next;
+        this.next = (this.next + 1) % this.max;
+        this.pos[i * 3] = o.x + (Math.random() - 0.5) * 0.3;
+        this.pos[i * 3 + 1] = o.y + Math.random() * 0.3;
+        this.pos[i * 3 + 2] = o.z + (Math.random() - 0.5) * 0.3;
+        this.vel[i * 3] = dir.x * speed + (Math.random() - 0.5) * 4;
+        this.vel[i * 3 + 1] = up;
+        this.vel[i * 3 + 2] = dir.z * speed + (Math.random() - 0.5) * 4;
+        this.life[i] = 1 + Math.random() * 0.8;
+    }
+
+    _splat(x, y, z) {
+        const n = this.normalAt(x, z);
+        this._q.setFromUnitVectors(this._z, n);
+        this._q2.setFromAxisAngle(this._z, Math.random() * 6.283);
+        this._q.multiply(this._q2);
+        const r = 0.1 + Math.random() * Math.random() * 0.45;
+        this._s.set(r * (1 + Math.random() * 0.8), r, 1);
+        this._p.set(x, y + 0.04, z).addScaledVector(n, 0.01);
+        this.decals.setMatrixAt(this.dn, this._m.compose(this._p, this._q, this._s));
+        this.dn = (this.dn + 1) % this.maxDecals;
+        this.decals.instanceMatrix.needsUpdate = true;
+    }
+
+    clearDecals() {
+        this._m.makeScale(0, 0, 0);
+        for (let i = 0; i < this.maxDecals; i++) this.decals.setMatrixAt(i, this._m);
+        this.decals.instanceMatrix.needsUpdate = true;
+        this.dn = 0;
+    }
+
+    clear() {
+        this.life.fill(0);
+        for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e5;
+        this.points.geometry.attributes.position.needsUpdate = true;
+        this.bleedT = 0;
+        this.clearDecals();
+    }
+
+    update(dt) {
+        if (this.bleedT > 0 && this.src) {
+            this.bleedT -= dt;
+            const k = Math.max(0, this.bleedT / 1.6);
+            const o = this._p.set(this.src.x, this.src.y + 0.7, this.src.z);
+            const rnd = { x: Math.random() - 0.5, z: Math.random() - 0.5 };
+            for (let n = 0, c = Math.round(70 * dt * (0.3 + k)); n < c; n++) this._emit(o, rnd, 2, 1 + Math.random() * 2.5);
+        }
+        for (let i = 0; i < this.max; i++) {
+            if (this.life[i] <= 0) continue;
+            this.life[i] -= dt;
+            const j = i * 3;
+            this.vel[j + 1] -= 11 * dt;
+            this.pos[j] += this.vel[j] * dt; this.pos[j + 1] += this.vel[j + 1] * dt; this.pos[j + 2] += this.vel[j + 2] * dt;
+            const gy = this.groundAt(this.pos[j], this.pos[j + 2]);
+            if (this.pos[j + 1] <= gy + 0.02) {
+                if (Math.random() < 0.45) this._splat(this.pos[j], gy, this.pos[j + 2]);
+                this.life[i] = 0;
+            }
+            if (this.life[i] <= 0) this.pos[j + 1] = -1e5;
+        }
+        this.points.geometry.attributes.position.needsUpdate = true;
+    }
+}

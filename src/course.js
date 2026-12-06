@@ -3,7 +3,7 @@ import { Barrels } from './barrels.js';
 import {
     profileHeight, profileGrade, ledgeDelta, LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT,
     COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, LIP2_S, CLIFF_S, CLIFF_X, LEDGE_START_S, FEATURES, RAIL, BOUNDS,
-    QP, TOMBSTONE, DECK_RAIL, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
+    QP, TOMBSTONE, DECK_RAIL, MINI, miniKickerHeight, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
 } from './profile.js';
 
 const W = COURSE_HALF_WIDTH;
@@ -42,7 +42,7 @@ function ledgeWeight(x) {
 
 export function heightAt(x, z) {
     const s = -z;
-    const h = profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s);
+    const h = profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s) + miniKickerHeight(x, s);
     return tubeTerrain(x, s, h);
 }
 
@@ -143,6 +143,7 @@ function buildTerrainMesh() {
                 if (n.y < 0.5) c.copy(ROCK);
                 if (s > LIP_S - 0.9 && s < LIP_S + 0.05) c.copy(LIP_DYE);
                 if (s > LIP2_S - 0.9 && s < LIP2_S + 0.05) c.copy(LIP_DYE);
+                if (s > MINI.lip - 0.7 && s < MINI.lip + 0.05 && Math.abs(x - MINI.x) < MINI.hw) c.copy(LIP_DYE);
                 if (ledgeWeight(x) > 0.5) {
                     if (s > CLIFF_S - 1.8 && s < CLIFF_S - 0.8) c.copy(LIP_DYE);
                     if (s > CLIFF_S - 0.75 && s <= CLIFF_S) c.copy(ROCK); // top of the rock face

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, QP, TUBE, tubeFloor, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
-import { buildSky, BlobShadow, Spray, Flurries } from './fx.js';
+import { buildSky, BlobShadow, Spray, Blood, Flurries } from './fx.js';
 import { xraySVG } from './xray.js';
 import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
@@ -82,6 +82,7 @@ function game() {
     const course = buildCourse(scene);
     const body = new Body(!params.has('demo'));
     const spray = new Spray(scene);
+    const blood = new Blood(scene, heightAt, normalAt);
     const flurries = new Flurries(scene);
     if (params.has('flurry')) flurries.start(60);   // ?flurry: test it without waiting
     const shadow = new BlobShadow(scene);
@@ -176,6 +177,12 @@ function game() {
             if (p.crashResult.gear.some(g => g.startsWith('board snapped'))) sound.snap();
             replay.crashIndex = replay.frames.length;
             spray.emit(p.pos, { x: p.vel.x * 0.4, y: 2, z: p.vel.z * 0.4 }, 160, 5, 3);
+            if (type === 'bear') {
+                // Spray it away from the bear, then keep bleeding as the rider slides.
+                const away = tmp.subVectors(p.pos, p.bear.root.position).setY(0).normalize();
+                blood.burst(tmp2.copy(p.pos).setY(p.pos.y + 1), away, 150, 7);
+                blood.bleed(p.pos, 1.8);
+            }
             cam.shake = 1;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
@@ -288,6 +295,7 @@ function game() {
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
+        blood.clear();
         replay.frames.length = 0;
         replay.crashIndex = -1;
         runScore = 0;
@@ -776,6 +784,7 @@ function game() {
         if (replay.active) {
             const p = stepReplay(real);
             spray.update(dt);
+            blood.update(dt);
             if (p) {
                 const gy = groundAt(p.x, p.z, p.y);
                 shadow.update(p.x, gy, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - gy), player.yaw);
@@ -787,6 +796,7 @@ function game() {
         if (celebration.active) {
             stepCelebration(real);
             spray.update(real);
+            blood.update(real);
             renderer.render(scene, camera);
             return;
         }
@@ -819,6 +829,7 @@ function game() {
             }
         }
         spray.update(dt);
+        blood.update(dt);
 
         const gy = player.groundY;
         const n = normalAt(player.pos.x, player.pos.z, tmp2);

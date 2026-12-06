@@ -49,10 +49,24 @@ export const CLIFF_X = -3;
 // Things worth announcing on the HUD and pointing the photo cam at.
 // maxKmh is the fastest you can hit it and still land it (from the sim).
 export const FEATURES = [
+    { id: 'minikicker', name: 'MINI KICKER', lip: 58, maxKmh: 80 },
     { id: 'kicker', name: 'KICKER', lip: LIP_S, maxKmh: 70 },
     { id: 'stepdown', name: 'STEP-DOWN', lip: LIP2_S, maxKmh: 60 },
     { id: 'cliff', name: 'CLIFF', lip: CLIFF_S, maxKmh: 30, side: 'left' },
 ];
+
+// A quick little kicker on the drop-in hill, centered on the run: a ramp that
+// curves up to the lip, then a short steep back face. Its sides ease off into
+// the slope so it reads as a built jump, not a wall.
+export const MINI = { s0: 51, lip: 58, back: 2.2, x: 0, hw: 4.2, edge: 1.6, rise: 1.5 };
+export function miniKickerHeight(x, s) {
+    if (s <= MINI.s0 || s >= MINI.lip + MINI.back) return 0;
+    const side = Math.min(1, Math.max(0, (MINI.hw - Math.abs(x - MINI.x)) / MINI.edge));
+    if (side <= 0) return 0;
+    const u = s <= MINI.lip ? (s - MINI.s0) / (MINI.lip - MINI.s0) : 1 - (s - MINI.lip) / MINI.back;
+    const h = s <= MINI.lip ? MINI.rise * u ** 1.7 : MINI.rise * u;
+    return h * side * side * (3 - 2 * side);
+}
 
 // A straight rail on the run-in, right of center. Ollie onto it.
 export const RAIL = { x: 7, s0: 80, s1: 108, height: 0.45 };
