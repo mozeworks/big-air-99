@@ -468,7 +468,9 @@ function game() {
             // Quarter pipe: your direction flips every hit, so ease into a
             // separate view instead. Hysteresis keeps it from flickering
             // on and off as you ride in and out of the wall.
+            const crestX = QP.x0 - QP.topD;
             const onWall = p.state !== 'crashed' && p.s > QP.s0 && p.s < QP.s1
+                && p.pos.x > crestX - QP.deck - 8   // well past the deck and down the back: ordinary chase cam
                 && (p.state === 'air' ? p.takeoff?.qp || p.pos.x < QP.x0 + 3 : p.pos.x < (cam.qp > 0.5 ? QP.x0 + 5 : QP.x0 - 0.5));
             cam.qp = cam.snap ? +onWall : (cam.qp || 0) + (+onWall - (cam.qp || 0)) * (1 - Math.exp(-1.8 * dt));
             const q = cam.qp * cam.qp * (3 - 2 * cam.qp);
@@ -489,7 +491,8 @@ function game() {
                 // the wall), behind and a bit above the coping, so the whole
                 // hit — up, air, back down — stays framed without the camera
                 // riding up and down the wall with you.
-                const qx = Math.max(p.pos.x + 7, QP.x0 + 6);
+                // Past the coping (riding the deck, heading for the back slope) keep following sideways.
+                const qx = Math.max(p.pos.x + 7, QP.x0 + 6) + Math.min(0, p.pos.x - crestX);
                 const qz = p.pos.z + 8;
                 const foot = heightAt(QP.x0 + 1, p.pos.z);
                 const qy = Math.max(foot + QP.height * 0.9 + 1.5, p.pos.y + 1.2);
