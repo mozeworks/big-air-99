@@ -197,6 +197,9 @@ export class Blood {
         );
         this.decals.frustumCulled = false;
         this.decals.renderOrder = 1;
+        this.dMat = new Float32Array(maxDecals * 16);   // each splat's matrix, so a replay can hide the ones not yet made
+        this.dT = new Float32Array(maxDecals).fill(Infinity);   // game time each splat landed
+        this.now = 0;
         scene.add(this.decals);
         this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion();
         this._p = new THREE.Vector3(); this._s = new THREE.Vector3(); this._z = new THREE.Vector3(0, 0, 1);
@@ -232,7 +235,10 @@ export class Blood {
         const r = 0.1 + Math.random() * Math.random() * 0.45;
         this._s.set(r * (1 + Math.random() * 0.8), r, 1);
         this._p.set(x, y + 0.04, z).addScaledVector(n, 0.01);
-        this.decals.setMatrixAt(this.dn, this._m.compose(this._p, this._q, this._s));
+        this._m.compose(this._p, this._q, this._s);
+        this.decals.setMatrixAt(this.dn, this._m);
+        this._m.toArray(this.dMat, this.dn * 16);
+        this.dT[this.dn] = this.now;
         this.dn = (this.dn + 1) % this.maxDecals;
         this.decals.instanceMatrix.needsUpdate = true;
     }
@@ -242,6 +248,33 @@ export class Blood {
         for (let i = 0; i < this.maxDecals; i++) this.decals.setMatrixAt(i, this._m);
         this.decals.instanceMatrix.needsUpdate = true;
         this.dn = 0;
+        this.dT.fill(Infinity);
+    }
+
+    // --- replay: show the splats and droplets as they were at game time t.
+    snapshot() {
+        const out = [];
+        for (let i = 0; i < this.max; i++) if (this.life[i] > 0) out.push(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
+        return new Float32Array(out);
+    }
+
+    showAt(t, live) {
+        for (let i = 0; i < this.maxDecals; i++) {
+            if (this.dT[i] <= t) this.decals.setMatrixAt(i, this._m.fromArray(this.dMat, i * 16));
+            else this.decals.setMatrixAt(i, this._m.makeScale(0, 0, 0));
+        }
+        this.decals.instanceMatrix.needsUpdate = true;
+        this.pos.fill(0);
+        for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -1e5;
+        if (live) this.pos.set(live.subarray(0, Math.min(live.length, this.max * 3)));
+        this.points.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Back to the live world after a replay: every splat visible, no airborne droplets.
+    endReplay() {
+        this.life.fill(0);
+        this.bleedT = 0;
+        this.showAt(Infinity, null);
     }
 
     clear() {

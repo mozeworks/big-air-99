@@ -219,7 +219,7 @@ function game() {
     const player = new Player(scene, course, body, events);
     // Tumbling barrels thud as they bounce; quieter the further away they are.
     course.barrels.onImpact = (k, at) => sound.bonk(k * Math.min(1, 12 / (8 + at.distanceTo(player.pos))), k > 0.4);
-    window.__game = { player, body, cam, course, sound };
+    window.__game = { player, body, cam, course, sound, blood };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -282,6 +282,7 @@ function game() {
     // Backspace can come mid-replay, mid-rescue or mid-celebration: drop
     // them without running what they'd show next.
     function cancelScenes() {
+        if (replay.active) blood.endReplay();
         replay.active = false;
         replay.done = null;
         document.body.classList.remove('replaying');
@@ -601,6 +602,7 @@ function game() {
             bear: player.bear.snapshot(),
             gear: player.rider.gearState(),
             debris: player.debris.snapshot(),
+            blood: blood.snapshot(),
             barrels: course.barrels.snapshot(),
         });
         while (replay.frames.length && replay.frames[0].t < time - REPLAY_SECONDS) {
@@ -623,6 +625,7 @@ function game() {
     }
 
     function endReplay() {
+        blood.endReplay();
         replay.active = false;
         replay.frames.length = 0;
         replay.crashIndex = -1;
@@ -651,6 +654,7 @@ function game() {
         if (a.bear) player.bear.restore(a.bear);
         r.setGear(a.gear);
         player.debris.restore(a.debris);
+        blood.showAt(replay.cursor, a.blood);
         course.barrels.restore(a.barrels);
         _p.lerpVectors(a.pos, b.pos, k);
 
@@ -784,7 +788,6 @@ function game() {
         if (replay.active) {
             const p = stepReplay(real);
             spray.update(dt);
-            blood.update(dt);
             if (p) {
                 const gy = groundAt(p.x, p.z, p.y);
                 shadow.update(p.x, gy, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - gy), player.yaw);
@@ -829,6 +832,7 @@ function game() {
             }
         }
         spray.update(dt);
+        blood.now = time;
         blood.update(dt);
 
         const gy = player.groundY;
