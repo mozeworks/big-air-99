@@ -727,10 +727,14 @@ function game() {
             const s = p.s, kmh = p.speed * 3.6;
             let targetX = 0;
             if (demoMode === 'rail' && s > 20 && s < RAIL.s1 + 4) targetX = RAIL.x;
+            // ?demo=carve: big linked turns down the run-in, for judging the rider.
+            const carveDemo = demoMode === 'carve' && s > 8 && s < LIP_S - 30;
+            if (carveDemo) targetX = Math.sin(s / 11) * 9;
             if (s > 440) targetX = demoMode === 'chute' ? 6 : -9;
-            const aim = wrapYaw(p.yaw) - Math.max(-0.25, Math.min(0.25, (p.pos.x - targetX) * 0.08));
+            const lim = carveDemo ? 0.6 : 0.25;
+            const aim = wrapYaw(p.yaw) - Math.max(-lim, Math.min(lim, (p.pos.x - targetX) * (carveDemo ? 0.15 : 0.08)));
             if (aim > 0.03) input.right = true; else if (aim < -0.03) input.left = true;
-            if (s < 60) input.up = true;
+            if (s < 60 && !carveDemo) input.up = true;
             // Speed checks before the step-down and the cliff.
             if (s > 330 && s < LIP2_S - 1 && kmh > 57) input.down = true;
             if (demoMode !== 'chute' && s > 470 && s < CLIFF_S - 2 && kmh > 24) input.down = true;
