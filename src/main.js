@@ -282,7 +282,7 @@ function game() {
     const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
     const avalanche = new Avalanche(scene, heightAt);
     avalanche.reset(avalancheOdds);
-    window.__game = { player, body, cam, course, sound, blood, herd, avalanche };
+    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, trails, heightAt, renderer, scene };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';

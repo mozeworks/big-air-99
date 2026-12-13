@@ -15,24 +15,39 @@ const SPAN = S_MAX - S_MIN;
 const MAX_STAMPS = 512;
 const SUN = new THREE.Vector2(70, 110).normalize();   // sun direction in (x, s)
 
+const MARGIN = 0.12;                    // quad padding (m) so edge texels get their partial coverage
+
 const stampVS = /* glsl */`
-    attribute vec2 info;               // depth, roundness (1 = crater)
-    varying vec2 vUv;
-    varying vec2 vInfo;
+    attribute vec3 info;               // depth, width (m), length (m)
+    varying vec2 vM;                   // (across, along) in meters from the stroke start
+    varying vec3 vInfo;
     void main() {
-        vUv = uv;
+        float pad = ${MARGIN.toFixed(3)};
+        vM = vec2((uv.x - 0.5) * (info.y + 2.0 * pad), uv.y * (info.z + info.y + 2.0 * pad) - 0.5 * info.y - pad);
         vInfo = info;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
     }`;
 const stampFS = /* glsl */`
-    varying vec2 vUv;
-    varying vec2 vInfo;
+    varying vec2 vM;
+    varying vec3 vInfo;
+    // Each stamp is a capsule: a rounded groove with round ends, so a chain
+    // of strokes joins without notches at the bends, and a zero-length
+    // stroke is a bowl.
+    float groove(vec2 p) {
+        float r = length(vec2(p.x, p.y - clamp(p.y, 0.0, vInfo.z))) / (0.5 * vInfo.y);
+        return max(0.0, 1.0 - r * r);
+    }
     void main() {
-        float across = vUv.x * 2.0 - 1.0;
-        float along = vUv.y * 2.0 - 1.0;
-        // A rounded groove across a stroke; a bowl for a crater.
-        float r = mix(abs(across), length(vec2(across, along)), vInfo.y);
-        float v = vInfo.x * (1.0 - r * r);
+        // Average 3x3 samples over the texel. A groove is only a few texels
+        // wide, and sampling it once at the texel centre made its shape
+        // depend on where it crossed the grid: a slowly drifting line came
+        // out as a row of dots once the shader lit its slopes.
+        vec2 dx = dFdx(vM) / 3.0, dy = dFdy(vM) / 3.0;
+        float v = 0.0;
+        for (int i = -1; i <= 1; i++)
+            for (int j = -1; j <= 1; j++)
+                v += groove(vM + float(i) * dx + float(j) * dy);
+        v *= vInfo.x / 9.0;
         if (v <= 0.0) discard;
         gl_FragColor = vec4(v, 0.0, 0.0, 1.0);
     }`;
@@ -44,6 +59,9 @@ export class SnowTrails {
         this.rt = new THREE.WebGLRenderTarget(wpx, h, {
             // Mipmapped so thin grooves don't break into dots far away.
             minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
+            // Half float: an 8-bit depth steps every 1/255, and the lighting
+            // reads slopes from neighbouring texels, so the steps showed.
+            type: THREE.HalfFloatType,
             depthBuffer: false, stencilBuffer: false,
         });
         this.rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -51,7 +69,7 @@ export class SnowTrails {
         this.cam = new THREE.OrthographicCamera(-XE, XE, S_MAX, S_MIN, -1, 1);
         this.scene = new THREE.Scene();
         const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-        this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_STAMPS * 2), 2);
+        this.info = new THREE.InstancedBufferAttribute(new Float32Array(MAX_STAMPS * 3), 3);
         geo.setAttribute('info', this.info);
         this.mesh = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
             vertexShader: stampVS, fragmentShader: stampFS,
@@ -80,13 +98,13 @@ export class SnowTrails {
     }
 
     // A stroke from (x0, s0) to (x1, s1), `w` meters wide, depth 0..1.
-    stroke(x0, s0, x1, s1, w, depth, round = 0) {
-        this.queue.push([x0, s0, x1, s1, w, depth, round]);
+    stroke(x0, s0, x1, s1, w, depth) {
+        this.queue.push([x0, s0, x1, s1, w, depth]);
     }
 
     // A round dent: landings, crash impacts.
     crater(x, s, r, depth) {
-        this.stroke(x, s - r, x, s + r, r * 2, depth, 1);
+        this.stroke(x, s, x, s, r * 2, depth);
     }
 
     // Lines left by riders before you, so the run never looks brand new.
@@ -121,11 +139,7 @@ export class SnowTrails {
         if (this.last) {
             const d = Math.hypot(x - this.last.x, s - this.last.s);
             if (d < 0.25) return;
-            if (d < 6) {
-                // Overlap the ends a little so joints between strokes don't gap.
-                const ex = (x - this.last.x) / d * 0.12, es = (s - this.last.s) / d * 0.12;
-                this.stroke(this.last.x - ex, this.last.s - es, x + ex, s + es, w, depth);
-            }
+            if (d < 6) this.stroke(this.last.x, this.last.s, x, s, w, depth);
         }
         this.last = { x, s };
     }
@@ -146,13 +160,17 @@ export class SnowTrails {
         for (let start = 0; start < q.length; start += MAX_STAMPS) {
             const n = Math.min(MAX_STAMPS, q.length - start);
             for (let i = 0; i < n; i++) {
-                const [x0, s0, x1, s1, w, depth, round] = q[start + i];
+                const [x0, s0, x1, s1, w, depth] = q[start + i];
                 const dx = x1 - x0, ds = s1 - s0;
-                const len = Math.max(Math.hypot(dx, ds), 0.01);
-                this._q.setFromAxisAngle(this._z, -Math.atan2(dx, ds));   // +y onto the stroke
-                this._m.compose(this._p.set(x0, s0, 0), this._q, this._s.set(w, len, 1));
+                const len = Math.hypot(dx, ds);
+                const ux = len > 1e-4 ? dx / len : 0, us = len > 1e-4 ? ds / len : 1;
+                // The quad runs from w/2 (plus padding) behind the start to
+                // w/2 past the end, covering the round caps.
+                const back = w / 2 + MARGIN;
+                this._q.setFromAxisAngle(this._z, -Math.atan2(ux, us));   // +y onto the stroke
+                this._m.compose(this._p.set(x0 - ux * back, s0 - us * back, 0), this._q, this._s.set(w + 2 * MARGIN, len + w + 2 * MARGIN, 1));
                 this.mesh.setMatrixAt(i, this._m);
-                this.info.setXY(i, depth, round);
+                this.info.setXYZ(i, depth, w, len);
             }
             this.mesh.count = n;
             this.mesh.instanceMatrix.needsUpdate = true;
