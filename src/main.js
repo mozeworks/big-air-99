@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SnowTrails } from './snowtrails.js';
 import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
 import { Player } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
@@ -82,6 +83,9 @@ function poseViewer(name) {
 // ------------------------------------------------------------ game
 function game() {
     const course = buildCourse(scene);
+    // Tracks in the snow (see snowtrails.js). They last the whole session.
+    const trails = new SnowTrails(renderer);
+    trails.applyTo(course.terrain.material);
     const body = new Body(!params.has('demo'));
     const spray = new Spray(scene);
     const blood = new Blood(scene, heightAt, normalAt);
@@ -133,6 +137,7 @@ function game() {
             if (trick) sound.trick(trick.points);
             const v = p.vel;
             spray.emit(p.pos, { x: v.x * 0.3, y: 1, z: v.z * 0.3 }, Math.min(70, 15 + info.vn * 5), 4, 2.5);
+            trails.crater(p.pos.x, -p.pos.z, 0.35 + Math.min(0.5, info.vn * 0.04), Math.min(1, 0.35 + info.vn * 0.05));
             cam.shake = Math.min(1, info.vn / 14);
             if (trick) {
                 runScore += trick.points;
@@ -987,6 +992,38 @@ function game() {
         const real = Math.min(clock.getDelta(), 1 / 20);
         if (!film) frame(real);
     });
+    // The board cuts a groove while it's on the snow: a thin line on a clean
+    // carve, a wide smear when it skids sideways or brakes, deeper in powder.
+    // A wipeout plows a body-wide furrow.
+    const _f = new THREE.Vector3();
+    let powderSink = 0;
+    function stampTrails(dt) {
+        const p = player;
+        // Off the groomer the board rides a few inches down in the powder and
+        // throws a cloud behind it, turning or not.
+        const inPowder = p.state === 'ride' && Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1 && p.heightAboveGround < 0.15;
+        powderSink += ((inPowder ? 0.09 : 0) - powderSink) * Math.min(1, dt * 6);
+        p.rider.root.position.y -= powderSink;
+        if (inPowder && p.speed > 3 && Math.random() < 0.7) {
+            const v = p.vel;
+            spray.emit(p.pos, { x: v.x * 0.15, y: 1.6 + p.speed * 0.06, z: v.z * 0.15 }, 2 + Math.round(p.speed / 4), 1.6, 2.2);
+        }
+        if (p.state === 'ride' && p.heightAboveGround < 0.15) {
+            const v = p.vel, sp = Math.hypot(v.x, v.z);
+            const f = p.forward(_f);
+            const along = sp > 0.5 ? Math.abs(f.x * v.x + f.z * v.z) / sp : 1;
+            const skid = Math.sqrt(Math.max(0, 1 - along * along));
+            const w = 0.34 + skid * 1.3;
+            const powder = Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1;
+            const depth = Math.min(1, (powder ? 0.8 : 0.55) + skid * 0.3 + Math.abs(p.lean || 0) * 0.5);
+            trails.board(p.pos.x, -p.pos.z, w, depth, sp > 0.3);
+        } else if (p.state === 'crashed' && p.pos.y - p.groundY < 0.6) {
+            trails.board(p.pos.x, -p.pos.z, 0.7, 0.8, true);
+        } else {
+            trails.board(0, 0, 0, 0, false);
+        }
+        trails.flush(renderer);
+    }
     function frame(real) {
         timeScale += ((player.slowmo ? 0.45 : 1) - timeScale) * Math.min(1, real * 6);
         const dt = real * timeScale;
@@ -1045,6 +1082,7 @@ function game() {
                 spray.emit(tmp, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.round(carve * 3), 2.4, 1.6);
             }
         }
+        stampTrails(dt);
         spray.update(dt);
         blood.now = time;
         blood.update(dt);
