@@ -107,6 +107,93 @@ export class Spray {
     }
 }
 
+// Powder: soft round puffs that swell, hang in the air and fade, for deep
+// snow off the groomer. Spray's hard little squares read as confetti there.
+const powderVS = /* glsl */`
+    attribute float age;              // 0 at birth .. 1 at death
+    attribute float size;
+    uniform float scale;
+    varying float vAlpha;
+    void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float d = -mv.z;
+        gl_PointSize = size * (1.0 + 2.2 * age) * scale / d;
+        gl_PointSize *= smoothstep(0.8, 3.0, d);      // shrink away right at the lens
+        vAlpha = (age < 0.0 || age >= 1.0) ? 0.0 : smoothstep(0.0, 0.3, age) * pow(1.0 - age, 1.2) * 0.75;   // thin at the board, thickest just behind
+    }`;
+const powderFS = /* glsl */`
+    varying float vAlpha;
+    void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float a = smoothstep(1.0, 0.3, r) * vAlpha;
+        if (a < 0.01) discard;
+        // Bright in the middle, cool blue-grey toward the edge, so a puff
+        // reads as a lump of snow even against snow.
+        vec3 c = mix(vec3(1.0, 1.0, 1.0), vec3(0.76, 0.82, 0.93), smoothstep(0.1, 0.95, r));
+        gl_FragColor = vec4(c, a);
+    }`;
+
+export class PowderCloud {
+    constructor(scene, renderer, max = 700) {
+        this.max = max;
+        this.renderer = renderer;
+        this.pos = new Float32Array(max * 3);
+        this.vel = new Float32Array(max * 3);
+        this.age = new Float32Array(max).fill(-1);
+        this.life = new Float32Array(max).fill(1);
+        this.size = new Float32Array(max);
+        this.next = 0;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+        geo.setAttribute('age', new THREE.BufferAttribute(this.age, 1));
+        geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
+        this.uniforms = { scale: { value: 300 } };
+        this.points = new THREE.Points(geo, new THREE.ShaderMaterial({
+            vertexShader: powderVS, fragmentShader: powderFS, uniforms: this.uniforms,
+            transparent: true, depthWrite: false,
+        }));
+        this.points.frustumCulled = false;
+        scene.add(this.points);
+        this._v = new THREE.Vector2();
+    }
+
+    // Puffs from `origin`, moving with `baseVel` plus a random kick.
+    emit(origin, baseVel, count, spread = 1.5, up = 1.2, size = 0.6) {
+        for (let n = 0; n < count; n++) {
+            const i = this.next;
+            this.next = (this.next + 1) % this.max;
+            this.pos[i * 3] = origin.x + (Math.random() - 0.5) * 0.5;
+            this.pos[i * 3 + 1] = origin.y + Math.random() * 0.25;
+            this.pos[i * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.5;
+            this.vel[i * 3] = baseVel.x + (Math.random() - 0.5) * spread;
+            this.vel[i * 3 + 1] = baseVel.y + Math.random() * up;
+            this.vel[i * 3 + 2] = baseVel.z + (Math.random() - 0.5) * spread;
+            this.age[i] = 0;
+            this.life[i] = 1.3 + Math.random() * 1.2;
+            this.size[i] = size * (0.6 + Math.random() * 0.8);
+        }
+    }
+
+    update(dt) {
+        // Point size is in pixels: scale with the drawing buffer like PointsMaterial does.
+        this.uniforms.scale.value = this.renderer.getDrawingBufferSize(this._v).y / 2;
+        const drag = Math.exp(-3 * dt);
+        for (let i = 0; i < this.max; i++) {
+            if (this.age[i] < 0) continue;
+            this.age[i] += dt / this.life[i];
+            if (this.age[i] >= 1) { this.age[i] = -1; continue; }
+            this.vel[i * 3] *= drag; this.vel[i * 3 + 2] *= drag;
+            this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * drag - 1.4 * dt;   // hangs, barely falls
+            this.pos[i * 3] += this.vel[i * 3] * dt;
+            this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
+            this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+        }
+        const g = this.points.geometry.attributes;
+        g.position.needsUpdate = g.age.needsUpdate = g.size.needsUpdate = true;
+    }
+}
+
 // An occasional snow flurry. Most of the time there's nothing; every so often
 // (random, roughly every 30-90 s of play) the snow picks up for 4-8 seconds,
 // with a gust of wind, then thins out again. Particles live in a box that
