@@ -8,6 +8,7 @@ import { Ragdoll } from './ragdoll.js';
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
 const DRAG = 0.0036, DRAG_TUCK = 0.0024, DRAG_BRAKE = 0.007;
+const BOOST_ACC = 5.5;   // m/s² while boosting (the meter is run by main.js)
 const TURN_RATE = 1.8;
 const GRIP = 8;
 // Ollie pop speed (m/s off the snow): a quick tap to a fully loaded pop.
@@ -255,6 +256,8 @@ export class Player {
         }
         // Skating at the start deck.
         if (input.up && speed < 5) v.addScaledVector(this.forward(this._a), 2.5 * h);
+        // Boost: a shove along the way you're already going.
+        if (input.boost && speed > 1) v.addScaledVector(this._a.copy(v).normalize(), BOOST_ACC * h);
 
         // Edge grip: swing velocity toward the board's direction — the board
         // as drawn, laid onto the snow (on a vertical wall too).
