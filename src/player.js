@@ -154,6 +154,7 @@ export class Player {
         this.rider.root.visible = true;   // a rescue takes you away
         this.rider.flail = 0;
         this.rider.pose = clonePose(POSES.ride);
+        this.rider.settle();
         this.rider.root.quaternion.identity();
         this.ragdoll.stop();
         this.syncVisual(0, {});
@@ -978,6 +979,12 @@ export class Player {
         const rider = this.rider;
         const root = rider.root;
         const target = this._target;
+        // What the rider's secondary motion needs to know this frame.
+        const m = rider.motion;
+        m.ground = this.state === 'ride' ? 1 : 0;
+        m.spinVel = this.state === 'air' ? this.spinVel : 0;
+        m.charge = this.charge || 0;
+        m.steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
 
         if (this.state === 'crashed') {
             root.position.copy(this.pos).addScaledVector(UP, 0.25);

@@ -588,7 +588,8 @@ function buildBackdrop(scene) {
 }
 
 export function buildCourse(scene) {
-    scene.add(buildTerrainMesh());
+    const terrain = buildTerrainMesh();
+    scene.add(terrain);
     const trees = buildTrees(scene);
     buildFlags(scene);
     buildSigns(scene);
@@ -607,6 +608,7 @@ export function buildCourse(scene) {
         buckets.get(b).push(t);
     }
     return {
+        terrain,
         rails,
         barrels,
         // Is (x, z) among a tree's branches? For placing cameras.

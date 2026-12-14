@@ -18,6 +18,17 @@ const COLORS = {
 };
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+// Cloth and skin: smooth shading so limbs read as soft fabric, not tin pipes.
+const soft = c => new THREE.MeshLambertMaterial({ color: c });
+
+// Secondary motion: each body part chases the posed target on its own damped
+// spring ([frequency Hz, damping ratio]). Hips react first, the torso a beat
+// later, head and hands last with a little overshoot. That overlap is what
+// keeps the rider from moving like one rigid block.
+const SPRINGS = {
+    hip: [4.6, 0.55], torso: [3.4, 0.5], twist: [2.8, 0.45], head: [2.6, 0.5],
+    lHand: [2.3, 0.42], rHand: [2.3, 0.42],
+};
 
 // The board: one piece with a slight sidecut and round nose and tail that
 // curve up off the snow. Built as a grid so the kick bends smoothly.
@@ -300,9 +311,24 @@ export function blendPose(out, a, b, t) {
 // --------------------------------------------------------------- rig
 
 // r1 = radius at the limb's far end, r2 = at its start (hip, knee, shoulder...).
-function limbMesh(r1, r2, color, sides = 6) {
+function limbMesh(r1, r2, color, sides = 10) {
     const g = new THREE.CylinderGeometry(r1, r2, 1, sides).translate(0, 0.5, 0);
-    return new THREE.Mesh(g, mat(color));
+    return new THREE.Mesh(g, soft(color));
+}
+
+// An elliptical, tapered tube for the jacket: depth (x) / width (z) at the
+// bottom and top, so shoulders are broad and the waist is narrower.
+function jacketTube(h, bx, bz, tx, tz, color, y0 = 0) {
+    const g = new THREE.CylinderGeometry(1, 1, h, 12, 2);
+    const a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) {
+        const t = (a.getY(i) + h / 2) / h;
+        a.setX(i, a.getX(i) * (bx + (tx - bx) * t));
+        a.setZ(i, a.getZ(i) * (bz + (tz - bz) * t));
+        a.setY(i, a.getY(i) + h / 2 + y0);
+    }
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, soft(color));
 }
 
 function placeLimb(mesh, a, b) {
@@ -373,25 +399,37 @@ export class Rider {
         };
         for (const k in this.parts) this.rig.add(this.parts[k]);
         // Fill the knee so wide legs don't show a gap when they bend.
-        const kneeGeo = new THREE.SphereGeometry(0.125, 8, 6);
-        this.lKnee = new THREE.Mesh(kneeGeo, mat(pants));
-        this.rKnee = new THREE.Mesh(kneeGeo, mat(pants));
+        const kneeGeo = new THREE.SphereGeometry(0.127, 12, 8);
+        this.lKnee = new THREE.Mesh(kneeGeo, soft(pants));
+        this.rKnee = new THREE.Mesh(kneeGeo, soft(pants));
+        // Elbows: fill the bend so arms flex instead of hinging like pipes.
+        const elbowGeo = new THREE.SphereGeometry(0.054, 10, 6);
+        this.lElbowCap = new THREE.Mesh(elbowGeo, soft(COLORS.jacket));
+        this.rElbowCap = new THREE.Mesh(elbowGeo, soft(COLORS.jacket));
+        this.rig.add(this.lElbowCap, this.rElbowCap);
         this.rig.add(this.lKnee, this.rKnee);
 
         this.lGlove = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.09), mat(COLORS.glove));
         this.rGlove = this.lGlove.clone();
         this.rig.add(this.lGlove, this.rGlove);
 
-        // Torso group oriented by the torso frame.
-        this.torso = new THREE.Group();
-        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.22, SPINE, 0.36), mat(jacket));
-        chest.position.y = SPINE / 2;
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.18, 0.37), mat(COLORS.panel));
-        panel.position.y = SPINE * 0.62;
-        const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.36), mat(pants));
-        pelvis.position.y = -0.02;
-        this.torso.add(chest, panel, pelvis);
-        this.rig.add(this.torso);
+        // Torso: three segments so the spine can bend and twist. The pelvis
+        // follows the torso frame only partly (it stays square to the board),
+        // the waist most of the way, and the chest fully, so a spin wind-up or
+        // a counter-rotated carve shows as a twist through the body.
+        this.torso = new THREE.Group();          // chest: full torso frame
+        this.waist = new THREE.Group();          // ~70% of it
+        this.pelvisG = new THREE.Group();        // ~40% of it
+        const chest = jacketTube(SPINE * 0.62, 0.12, 0.165, 0.125, 0.2, jacket, SPINE * 0.3);
+        const panel = jacketTube(0.17, 0.127, 0.198, 0.128, 0.203, COLORS.panel, SPINE * 0.56);
+        const collar = jacketTube(0.07, 0.1, 0.12, 0.075, 0.085, jacket, SPINE - 0.03);
+        this.torso.add(chest, panel, collar);
+        // Baggy 90s jacket: the hem flares out over the pants.
+        const belly = jacketTube(SPINE * 0.42, 0.14, 0.2, 0.12, 0.17, jacket, 0.02);
+        this.waist.add(belly);
+        const pelvis = jacketTube(0.17, 0.125, 0.19, 0.12, 0.18, pants, -0.1);
+        this.pelvisG.add(pelvis);
+        this.rig.add(this.torso, this.waist, this.pelvisG);
 
         this.head = new THREE.Group();
         const skull = new THREE.Mesh(new THREE.IcosahedronGeometry(0.115, 0), mat(COLORS.skin));
@@ -449,6 +487,148 @@ export class Rider {
         this._e = new THREE.Euler();
         this._m = new THREE.Matrix4();
         this.flail = 0;
+
+        // Secondary motion state. `motion` is filled in by the player each
+        // frame (ground contact, spin rate, ollie charge, steer).
+        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0 };
+        this._shown = clonePose(POSES.ride);
+        this._springV = {};
+        for (const k in SPRINGS) this._springV[k] = Array.isArray(this._shown[k]) ? [0, 0, 0] : [0];
+        this._lastT = null;
+        this._prevPos = new THREE.Vector3();
+        this._vel = new THREE.Vector3();
+        this._accLP = new THREE.Vector3();
+        this._groundW = 0;
+        this._inv = new THREE.Matrix4();
+        this._ext = { hip: [0, 0, 0], torso: [0, 0, 0], twist: [0], head: [0, 0, 0], lHand: [0, 0, 0], rHand: [0, 0, 0] };
+    }
+
+    // Snap the springs to the current pose (respawns, teleports, ragdoll).
+    settle() {
+        this._shown = clonePose(this.pose);
+        for (const k in this._springV) this._springV[k].fill(0);
+        this._lastT = null;
+    }
+
+    // Build the pose actually drawn this frame: the target pose plus carve
+    // angulation, spin lead, and spring lag driven by how the root moves.
+    _secondary(time) {
+        const p = this.pose, s = this._shown, m = this.motion;
+        let dt = this._lastT === null ? 0 : time - this._lastT;
+        this._lastT = time;
+        const root = this.root;
+        root.updateMatrixWorld();
+        const pos = root.position;
+        if (p.rag > 0.5 || !(dt > 0) || dt > 0.25) {
+            // Ragdoll owns the body, or time jumped: no springs this frame.
+            for (const k in p) s[k] = Array.isArray(p[k]) ? p[k].slice() : p[k];
+            for (const k in this._springV) this._springV[k].fill(0);
+            this._prevPos.copy(pos);
+            this._vel.set(0, 0, 0);
+            this._accLP.set(0, 0, 0);
+            return s;
+        }
+        dt = Math.min(dt, 1 / 20);
+
+        // Root acceleration, high-passed so only changes register (landing,
+        // pop, carve onset, a hard stop), not steady gravity or a long carve.
+        const v = this._a1 || (this._a1 = new THREE.Vector3());
+        v.subVectors(pos, this._prevPos).divideScalar(dt);
+        this._prevPos.copy(pos);
+        if (v.lengthSq() > 80 * 80) { this._vel.set(0, 0, 0); return this._copyTarget(); }  // teleport
+        const acc = this._a2 || (this._a2 = new THREE.Vector3());
+        acc.subVectors(v, this._vel).divideScalar(dt);
+        this._vel.copy(v);
+        this._accLP.lerp(acc, 1 - Math.exp(-4 * dt));
+        acc.sub(this._accLP);
+        if (acc.length() > 60) acc.setLength(60);
+        // Into rig space (handles the goofy mirror too).
+        this._inv.copy(this.rig.matrixWorld).invert();
+        const aLen = acc.length();
+        acc.transformDirection(this._inv).multiplyScalar(aLen);
+
+        // Which way is world-up from the rider's point of view? Leaning back
+        // on the heel edge makes it point toward the toes (+x).
+        const up = this._a3 || (this._a3 = new THREE.Vector3());
+        up.set(0, 1, 0).transformDirection(this._inv);
+        this._groundW += (m.ground - this._groundW) * (1 - Math.exp(-8 * dt));
+        const g = this._groundW;
+        const ux = THREE.MathUtils.clamp(up.x, -0.6, 0.6) * g;
+
+        // Targets: start from the pose, then layer on the procedural bits.
+        const t = this._tgt || (this._tgt = clonePose(p));
+        for (const k in p) {
+            if (Array.isArray(p[k])) { if (!t[k]) t[k] = []; for (let i = 0; i < p[k].length; i++) t[k][i] = p[k][i]; }
+            else t[k] = p[k];
+        }
+        // Carve angulation: sink the hips, fold at the waist against the lean,
+        // and edge the board harder than the body leans.
+        const ax = Math.abs(ux);
+        t.hip[1] -= Math.min(0.2, ax * 0.55);
+        t.hip[0] -= ux * 0.14;
+        t.torso[2] -= ux * 0.95;
+        t.boardRot[2] += ux * 0.35;
+        // Arms come out for balance in a carve: the leading arm reaches over
+        // the inside of the turn, the back arm drops toward the snow.
+        t.lHand[1] += ax * 0.35; t.lHand[0] -= ux * 0.45; t.lHand[2] -= ax * 0.15;
+        t.rHand[1] += ax * 0.1; t.rHand[0] -= ux * 0.4; t.rHand[2] += ax * 0.15;
+        // Never perfectly still while riding: chatter from the snow scales
+        // with speed, arms drift, the head bobs a touch.
+        const sp = Math.min(1, this._vel.length() / 18) * g;
+        t.hip[1] += (Math.sin(time * 23.1) + Math.sin(time * 31.7 + 1.3)) * 0.008 * sp;
+        t.torso[0] += Math.sin(time * 1.9) * 0.04 * g;
+        t.head[2] += Math.sin(time * 2.3 + 0.7) * 0.05 * g;
+        t.lHand[0] += Math.sin(time * 1.3) * 0.07 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.06 * g;
+        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.07 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.06 * g;
+        // Shoulders lead spins; wind up the other way while loading an ollie.
+        const mir = this.goofy ? -1 : 1;
+        const lead = THREE.MathUtils.clamp(m.spinVel * 0.12, -0.6, 0.6) * (1 - g);
+        const wind = -m.steer * m.charge * 0.55 * g;
+        // On snow the shoulders turn into the carve before the board does.
+        const steerTwist = m.steer * 0.32 * g * (1 - m.charge);
+        t.twist += (lead + wind + steerTwist) * mir;
+        // Head keeps looking where we're going, a little ahead of the body.
+        t.head[1] += lead * mir * 0.6;
+
+        // External pushes from the root's acceleration (inertia).
+        const e = this._ext;
+        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 3.2; e.hip[2] = -acc.z * 1.6;
+        e.torso[0] = -acc.z * 3.5; e.torso[1] = 0; e.torso[2] = acc.x * 3.5 - acc.y * 2.6;
+        e.head[0] = -acc.z * 2.5; e.head[1] = 0; e.head[2] = acc.x * 2.0 - acc.y * 2.2;
+        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 1.2; e[h][1] = -acc.y * 1.4; e[h][2] = -acc.z * 1.2; }
+
+        // Copy everything that isn't sprung straight through.
+        for (const k in t) {
+            if (k in SPRINGS) continue;
+            if (Array.isArray(t[k])) { for (let i = 0; i < t[k].length; i++) s[k][i] = t[k][i]; }
+            else s[k] = t[k];
+        }
+        // Integrate the springs (fixed substeps keep it stable at low fps).
+        const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+        const h = dt / steps;
+        for (const k in SPRINGS) {
+            const [f, z] = SPRINGS[k];
+            const w = 2 * Math.PI * f, w2 = w * w, c = 2 * z * w;
+            const vel = this._springV[k], ext = e[k];
+            if (Array.isArray(t[k])) {
+                for (let i = 0; i < t[k].length; i++) {
+                    let x = s[k][i], vv = vel[i];
+                    for (let n = 0; n < steps; n++) { vv += (w2 * (t[k][i] - x) - c * vv + ext[i]) * h; x += vv * h; }
+                    s[k][i] = x; vel[i] = vv;
+                }
+            } else {
+                let x = s[k], vv = vel[0];
+                for (let n = 0; n < steps; n++) { vv += (w2 * (t[k] - x) - c * vv + ext[0]) * h; x += vv * h; }
+                s[k] = x; vel[0] = vv;
+            }
+        }
+        return s;
+    }
+
+    _copyTarget() {
+        const p = this.pose, s = this._shown;
+        for (const k in p) s[k] = Array.isArray(p[k]) ? p[k].slice() : p[k];
+        return s;
     }
 
     gearState() {
@@ -473,7 +653,7 @@ export class Rider {
     }
 
     update(time = 0) {
-        const p = this.pose;
+        const p = this._secondary(time);
         const [hip, foot, knee, jEnd, sh, elbow, hand, tgt, tmp, pole, neck, grabW, side] = this._v;
 
         // Board transform.
@@ -494,6 +674,13 @@ export class Rider {
         // Twist the shoulders around the spine itself (not the world vertical).
         if (p.twist) this.torso.quaternion.multiply(this._q.setFromAxisAngle(UP, p.twist));
         const tq = this.torso.quaternion;
+        // Lower segments follow the chest only part of the way.
+        const I = this._qI || (this._qI = new THREE.Quaternion());
+        this.waist.position.copy(hip);
+        this.waist.quaternion.copy(I).slerp(tq, rag ? 1 : 0.7);
+        this.pelvisG.position.copy(hip);
+        this.pelvisG.quaternion.copy(I).slerp(tq, rag ? 1 : 0.4);
+        const pq = this.pelvisG.quaternion;
 
         // Legs: hip joints -> ankles on the bindings.
         // Knee direction: in root space, or (kneeLocal = 1) relative to the
@@ -511,7 +698,7 @@ export class Rider {
             legPole.copy(pole);
             const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
             if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
-            const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(tq).add(hip);
+            const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
             foot.set(0, 0.12, STANCE * sideZ).applyMatrix4(this.board.matrix);
             solveIK(j, foot, THIGH, SHIN, legPole, knee, jEnd);
             placeLimb(thigh, j, knee);
@@ -535,9 +722,9 @@ export class Rider {
 
         // Arms. Left (front) hand can be pulled onto the board's heel edge.
         const flail = this.flail;
-        for (const [sideZ, upper, fore, glove, free, grabWeight, grabPt] of [
-            [-1, this.parts.lUpper, this.parts.lFore, this.lGlove, p.lHand, p.lGrab, p.grabPt],
-            [1, this.parts.rUpper, this.parts.rFore, this.rGlove, p.rHand, p.rGrab, p.rGrabPt],
+        for (const [sideZ, upper, fore, glove, free, grabWeight, grabPt, elbowCap] of [
+            [-1, this.parts.lUpper, this.parts.lFore, this.lGlove, p.lHand, p.lGrab, p.grabPt, this.lElbowCap],
+            [1, this.parts.rUpper, this.parts.rFore, this.rGlove, p.rHand, p.rGrab, p.rGrabPt, this.rElbowCap],
         ]) {
             sh.set(0, SPINE - 0.06, 0.2 * sideZ).applyQuaternion(tq).add(hip);
             tgt.set(free[0], free[1], free[2]);
@@ -553,6 +740,7 @@ export class Rider {
             solveIK(sh, tgt, UPPER_ARM, FOREARM, side, elbow, hand);
             placeLimb(upper, sh, elbow);
             placeLimb(fore, elbow, hand);
+            elbowCap.position.copy(elbow);
             glove.position.copy(hand);
             glove.quaternion.copy(fore.quaternion);
         }
