@@ -393,6 +393,37 @@ export class Sound {
         this.voice(t + 0.15, 0.4, 0.3, 260, 360, 'o');
     }
 
+    // The board cutting the air on a twirl: a sword-like whoosh, a sweep of
+    // filtered noise up and back down, with a thin metallic edge on top.
+    // k 0..1 is how fast it's spinning.
+    swish(k = 0.5) {
+        if (!this.ctx) return;
+        const t = this.now, d = 0.16 + (1 - k) * 0.08, f = 900 + k * 1400;
+        this.burst(t, d, 0.35 + k * 0.3, 'bandpass', f * 0.5, 2.2, f * 1.6);
+        this.burst(t + d * 0.45, d * 0.7, 0.2 + k * 0.2, 'bandpass', f * 1.6, 3, f * 0.6);
+        this.burst(t + d * 0.3, d * 0.5, 0.12 + k * 0.12, 'highpass', 4200, 1.5);
+    }
+
+    // The board slapping flat onto the snow: a dull wooden whack and a crunch.
+    boardDown() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.tone(t, 0.12, 0.6, 'sine', 140, 55);
+        this.burst(t, 0.07, 0.55, 'bandpass', 900, 1.8);
+        this.burst(t + 0.01, 0.2, 0.35, 'lowpass', 2200, 0.8, 500);
+    }
+
+    // Stepping in and ratcheting the straps: a quick run of plastic clicks
+    // on each binding, then a final snap.
+    strapIn() {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (let i = 0; i < 4; i++) this.burst(t + i * 0.035, 0.018, 0.4, 'bandpass', 3200 + i * 150, 6);
+        for (let i = 0; i < 3; i++) this.burst(t + 0.2 + i * 0.035, 0.018, 0.35, 'bandpass', 3000 + i * 150, 6);
+        this.burst(t + 0.34, 0.03, 0.55, 'bandpass', 2400, 4);
+        this.tone(t + 0.34, 0.04, 0.25, 'square', 1800, 1200);
+    }
+
     // Winding up a swing of the board at the bear: a whoosh and an effort grunt.
     struggle() {
         if (!this.ctx) return;

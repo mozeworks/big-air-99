@@ -4,7 +4,7 @@ import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
 import { Ragdoll } from './ragdoll.js';
-import { readyPose, mountPose, fightPose, hikePose, MOUNT_TIME } from './offboard.js';
+import { readyPose, mountPose, fightPose, hikePose, MOUNT_TIME, BOARD_DOWN_T, STRAP_T, mountSpin } from './offboard.js';
 
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
@@ -206,7 +206,14 @@ export class Player {
             // Twirl the board, toss it down, hop on: then you're riding.
             if (input.up || input.down || input.left || input.right) { this.state = 'mount'; this.mountT = 0; }
         } else if (this.state === 'mount') {
+            const was = this.mountT;
             this.mountT += dt;
+            // Sounds: a whoosh each half turn of the twirl (pitch rising with
+            // the spin speed), the board slapping down, the bindings clicking.
+            const h0 = Math.floor(mountSpin(was) / Math.PI), h1 = Math.floor(mountSpin(this.mountT) / Math.PI);
+            if (h1 > h0) this.events.onTwirl?.(this, (mountSpin(this.mountT) - mountSpin(was)) / dt);
+            if (was < BOARD_DOWN_T && this.mountT >= BOARD_DOWN_T) this.events.onBoardDown?.(this);
+            if (was < STRAP_T && this.mountT >= STRAP_T) this.events.onStrapIn?.(this);
             if (this.mountT >= MOUNT_TIME) {
                 this.state = 'ride';
                 this.forward(this.vel).multiplyScalar(4);
