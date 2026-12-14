@@ -265,7 +265,7 @@ function buildFlags(scene) {
 }
 
 // Roadside signs: chunky 90s course boards.
-function buildSigns(scene) {
+function buildSigns(scene, out) {
     const signs = [
         [65, 1, ['RAIL →', 'OLLIE ON']],
         [138, 1, ['TUBE →', 'STAY RIGHT']],
@@ -299,11 +299,12 @@ function buildSigns(scene) {
         grp.position.set(x, heightAt(x, -s), -s);
         grp.rotation.y = -side * 0.35;
         scene.add(grp);
+        out.push({ group: grp, r: 1.3, h: 3.3 });
     }
 }
 
 // Rope line with bamboo posts along the out-of-bounds edge, plus warning signs.
-function buildBoundary(scene) {
+function buildBoundary(scene, out) {
     const postGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.3, 5).translate(0, 0.65, 0);
     const postMat = new THREE.MeshLambertMaterial({ color: 0xd9b45a });
     const ropeMat = new THREE.LineBasicMaterial({ color: 0xff5a1f });
@@ -359,6 +360,7 @@ function buildBoundary(scene) {
         grp.position.set(x, heightAt(x, -s), -s);
         grp.rotation.y = -side * Math.PI / 2;  // face back toward the run
         scene.add(grp);
+        out.push({ group: grp, r: 0.9, h: 2.5 });
     }
 }
 
@@ -592,8 +594,9 @@ export function buildCourse(scene) {
     scene.add(terrain);
     const trees = buildTrees(scene);
     buildFlags(scene);
-    buildSigns(scene);
-    buildBoundary(scene);
+    const signs = [];
+    buildSigns(scene, signs);
+    buildBoundary(scene, signs);
     buildFinish(scene);
     const rails = [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
@@ -609,6 +612,7 @@ export function buildCourse(scene) {
     }
     return {
         terrain,
+        signs,
         rails,
         barrels,
         // Is (x, z) among a tree's branches? For placing cameras.

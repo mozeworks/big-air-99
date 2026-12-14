@@ -522,6 +522,29 @@ function game() {
         return null;
     }
     const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmp3 = new THREE.Vector3();
+    // Roadside signs right at the lens, or standing between the camera and
+    // what it's looking at, are hidden for the frame instead of filling
+    // the screen. (Whatever the camera mode: chase, replay, rescue...)
+    function clearSigns(from, to) {
+        const dx = to.x - from.x, dz = to.z - from.z, len2 = dx * dx + dz * dz || 1;
+        for (const sg of course.signs) {
+            const g = sg.group, px = g.position.x, pz = g.position.z;
+            let hide = false;
+            if (Math.abs(px - from.x) < 30 && Math.abs(pz - from.z) < 30) {
+                // Closest point on the sightline (in plan view) to the sign.
+                const t = Math.max(0, Math.min(1, ((px - from.x) * dx + (pz - from.z) * dz) / len2));
+                const cx = from.x + dx * t - px, cz = from.z + dz * t - pz;
+                const y = from.y + (to.y - from.y) * t;
+                const near = Math.hypot(px - from.x, pz - from.z) < sg.r + 2;
+                hide = near || (cx * cx + cz * cz < sg.r * sg.r && y > g.position.y - 0.5 && y < g.position.y + sg.h);
+            }
+            g.visible = !hide;
+        }
+    }
+    function render() {
+        clearSigns(camera.position, cam.look);
+        renderer.render(scene, camera);
+    }
     function updateCamera(dt, time) {
         const p = player;
         // Film mode: a scripted camera that tracks the rider. `cam.fixed` is
@@ -1083,7 +1106,7 @@ function game() {
                 shadow.update(p.x, gy, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - gy), player.yaw);
             }
             $('trick').classList.remove('pop');
-            renderer.render(scene, camera);
+            render();
             return;
         }
         herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
@@ -1092,14 +1115,14 @@ function game() {
             stepCelebration(real);
             spray.update(real); powder.update(real);
             blood.update(real);
-            renderer.render(scene, camera);
+            render();
             return;
         }
         if (rescue.active) {
             stepRescue(real);
             spray.update(real); powder.update(real);
             if (toastTimer > 0 && (toastTimer -= real) <= 0) $('toast').className = '';
-            renderer.render(scene, camera);
+            render();
             return;
         }
 
@@ -1170,7 +1193,7 @@ function game() {
         if (trickTimer > 0 && (trickTimer -= real) <= 0) $('trick').classList.remove('pop');
         if (toastTimer > 0 && (toastTimer -= real) <= 0) $('toast').className = '';
 
-        renderer.render(scene, camera);
+        render();
         drawMirror();
     }
 }
