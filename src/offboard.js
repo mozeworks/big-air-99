@@ -16,6 +16,13 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const set3 = (o, x, y, z) => { o[0] = x; o[1] = y; o[2] = z; };
 
 export const MOUNT_TIME = 1.3;   // drop-in: twirl, toss, hop on
+export const BOARD_DOWN_T = 1.07;  // the tossed board slaps onto the snow
+export const STRAP_T = 1.13;       // feet in, bindings ratcheted
+
+// How far round the twirl has spun the board (radians) at drop-in time t.
+export function mountSpin(t) {
+    return ease(clamp01((t - 0.2) / 0.65)) * Math.PI * 4;
+}
 
 export function standingPose() {
     const p = clonePose(POSES.ride);
@@ -93,7 +100,7 @@ export function mountPose(out, t, time) {
     if (t < 0.85) {
         // Two full turns round the hand, fast in the middle.
         const k = (t - 0.2) / 0.65;
-        const spin = ease(k) * Math.PI * 4;
+        const spin = mountSpin(t);
         at.set(0.5, 1.25 + Math.sin(k * Math.PI) * 0.12, 0);
         q.setFromAxisAngle(X, spin).multiply(UPRIGHT);
         placeBoard(p, q, [0, 0.03, 0], at);

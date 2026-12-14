@@ -229,6 +229,17 @@ function game() {
         onStruggle() {
             sound.struggle();
         },
+        // The drop-in: twirling the board, slapping it down, strapping in.
+        onTwirl(p, spinRate) {
+            if (spinRate > 8) sound.swish(Math.min(1, spinRate / 30));   // not the last slow quarter
+        },
+        onBoardDown(p) {
+            sound.boardDown();
+            spray.emit(p.pos, { x: 0, y: 1, z: 0 }, 6, 1.5, 1.2);
+        },
+        onStrapIn() {
+            sound.strapIn();
+        },
         // The board connecting with its head.
         onClobber(p) {
             sound.clobber();
