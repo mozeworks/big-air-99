@@ -4,6 +4,7 @@ import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
 import { Ragdoll } from './ragdoll.js';
+import { readyPose, mountPose, fightPose, hikePose, MOUNT_TIME } from './offboard.js';
 
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
@@ -51,6 +52,8 @@ const BEAR_GRACE = 2, BEAR_RATE = 0.12;
 // MASH_GAIN, the bear pulls it back down by MASH_DRAIN a second (more for each
 // one you've already beaten this run). Roughly: 6 presses a second wins.
 const MASH_START = 0.35, MASH_GAIN = 0.09, MASH_DRAIN = 0.35, MASH_HARDER = 0.06, MASH_HARDER_MAX = 0.18;
+const ease01 = k => k * k * (3 - 2 * k);
+const SWING_HIT = 0.08;   // seconds from a Space press to the board connecting
 const MASH_GRACE = 0.6, MASH_LIMIT = 5, BEAR_POINTS = 1000;
 const NO_INPUT = { left: false, right: false, up: false, down: false, jump: false };
 // Stuck: riding but getting no further down the hill (stalled on a flat,
@@ -113,6 +116,9 @@ export class Player {
         this.vel = new THREE.Vector3();
         this.normal = new THREE.Vector3(0, 1, 0);
         this._target = clonePose(POSES.ride);
+        this._off = clonePose(POSES.ride);   // off-board poses (offboard.js)
+        this._fromQ = new THREE.Quaternion();
+        this.turnIn = 0;
         this._a = new THREE.Vector3();
         this._b = new THREE.Vector3();
         this._q = new THREE.Quaternion();
@@ -132,6 +138,8 @@ export class Player {
         this.yaw = 0;
         this.switchStance = false;
         this.state = 'ready';
+        this.mountT = 0;
+        this.turnIn = 0;
         this.charge = 0;
         this.lean = 0;
         this.airTime = 0;
@@ -192,9 +200,14 @@ export class Player {
         this.course.barrels.update(dt);
         this._prev.copy(this.pos);
         if (this.bear.fleeing) this.bear.stepFlee(dt, heightAt);
+        if (this.bear.dying) this.bear.stepDie(dt, heightAt);
 
         if (this.state === 'ready') {
-            if (input.up || input.down || input.left || input.right) {
+            // Twirl the board, toss it down, hop on: then you're riding.
+            if (input.up || input.down || input.left || input.right) { this.state = 'mount'; this.mountT = 0; }
+        } else if (this.state === 'mount') {
+            this.mountT += dt;
+            if (this.mountT >= MOUNT_TIME) {
                 this.state = 'ride';
                 this.forward(this.vel).multiplyScalar(4);
             }
@@ -727,6 +740,37 @@ export class Player {
         this.bearsBeaten = beaten;
     }
 
+    // Hiking back up after a fall: on his feet, board on his shoulder,
+    // trudging uphill (+z) for a few steps before the cut to the top.
+    startHike() {
+        this.ragdoll.stop();
+        this.state = 'hike';
+        this.hikeT = 0;
+        this.vel.set(0, 0, 0);
+        this.bear.hide();
+        this.pos.y = this.groundY;
+        this.rider.root.visible = true;
+        this.rider.flail = 0;
+    }
+
+    stepHike(dt, time) {
+        this.hikeT += dt;
+        const sp = Math.min(1, Math.max(0, this.hikeT - 0.5) / 0.5) * 1.1;   // up on his feet first
+        const nz = this.pos.z + sp * dt;
+        if (!this.course.treeNear(this.pos.x, this.pos.y, nz)) this.pos.z = nz;
+        this.pos.y = groundAt(this.pos.x, this.pos.z, this.pos.y);
+        groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
+        const rider = this.rider, root = rider.root;
+        const face = rider.goofy ? Math.PI / 2 : -Math.PI / 2;
+        const want = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.7).normalize())
+            .multiply(this._q3.setFromAxisAngle(UP, face));
+        root.quaternion.slerp(want, 1 - Math.exp(-(this.hikeT < 0.1 ? 60 : 6) * dt));
+        root.position.copy(this.pos);
+        rider.motion.ground = 0;
+        rider.blendTo(hikePose(this._off, Math.max(0, this.hikeT - 0.5), rider.board.visible), this.hikeT < 0.6 ? 7 : 14, dt);
+        rider.update(time);
+    }
+
     get boardSnapped() {
         return this.state === 'crashed' && !!this.crashResult?.gear?.some(g => g.startsWith('board snapped'));
     }
@@ -773,7 +817,8 @@ export class Player {
         this.state = 'grapple';
         const dir = this.bear.root.position.clone().sub(this.pos).setY(0);
         if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
-        this.grapple = { meter: MASH_START, t: 0, hit: 0, dir: dir.normalize(), out: null };
+        // swingT: time into the current swing with the board (it lands at SWING_HIT).
+        this.grapple = { meter: MASH_START, t: 0, hit: 0, dir: dir.normalize(), out: null, swingT: 9, swings: 0, queued: false };
         this.charge = this.layout = this.lean = 0;
         this.flip = this.flipVel = this.spin = this.spinVel = 0;
         this.qpAir = null;
@@ -783,9 +828,17 @@ export class Player {
     // One press of Space.
     struggle() {
         const g = this.grapple;
-        if (this.state !== 'grapple') return;
+        if (this.state !== 'grapple' || g.dead) return;
         g.meter = Math.min(1, g.meter + MASH_GAIN);
-        g.hit = 1;
+        // Each press is a swing of the board; mash faster than he can swing
+        // and the next one goes as soon as he's wound back up.
+        if (g.swingT > SWING_HIT + 0.05) this.swing(g); else g.queued = true;
+    }
+
+    swing(g) {
+        g.swingT = 0;
+        g.swings++;
+        g.queued = false;
         this.events.onStruggle?.(this);
     }
 
@@ -793,6 +846,14 @@ export class Player {
         const g = this.grapple, v = this.vel;
         g.t += dt;
         g.hit = Math.max(0, g.hit - dt * 6);
+        const was = g.swingT;
+        g.swingT += dt;
+        if (was < SWING_HIT && g.swingT >= SWING_HIT && !g.dead) {
+            g.hit = 1;
+            this.events.onClobber?.(this);
+            if (g.meter >= 1) this.killBear();   // a full bar: this blow is the one
+        }
+        if (!g.dead && (g.queued || g.meter >= 1) && g.swingT > SWING_HIT + 0.05) this.swing(g);
         // Dragged to a stop (and down to the snow, if it caught you in the air).
         const k = Math.exp(-5 * dt);
         v.x *= k; v.z *= k;
@@ -807,9 +868,11 @@ export class Player {
         // Swing round to face downhill and back toward the run, ready to go.
         if (g.out === null && g.t > 0.5) g.out = this.clearWay();
         this.yaw += wrapAngle((g.out ?? Math.sign(this.pos.x) * 0.5) - this.yaw) * Math.min(1, 3 * dt);
+        // Down it goes: stand over it a beat, watching, then ride off.
+        if (g.dead) { if ((g.deadT += dt) > 0.9) this.winGrapple(); return; }
         this.bear.wrestle(dt, this.pos, g, heightAt);
 
-        if (g.meter >= 1) { this.winGrapple(); return; }   // before it drains: a full bar is a win
+        if (g.meter >= 1) return;   // full: the next swing finishes it
         if (g.t > MASH_GRACE) g.meter -= (MASH_DRAIN + Math.min(MASH_HARDER_MAX, this.bearsBeaten * MASH_HARDER)) * dt;
         if (g.meter <= 0 || g.t > MASH_LIMIT) this.loseGrapple();
     }
@@ -828,17 +891,25 @@ export class Player {
         return best;
     }
 
+    killBear() {
+        const g = this.grapple;
+        g.dead = true;
+        g.deadT = 0;
+        this.bear.die(g.dir);
+        this.bearsBeaten++;
+        this.events.onBearBeaten?.(this, { name: 'Bear Clobbered', points: BEAR_POINTS * this.bearsBeaten });
+    }
+
     winGrapple() {
-        this.bear.flee(this.grapple.dir);
+        this._fromQ.copy(this.rider.root.quaternion);
+        this.turnIn = 1;   // swing round from facing the bear to riding off
         this.grapple = null;
         this.bearing = false;
         this.rider.flail = 0;
-        this.bearsBeaten++;
         this.offTrailT = -6;       // a head start before the next one
         this.mashLock = 0.6;
         this.state = 'ride';
         this.forward(this.vel).multiplyScalar(6);
-        this.events.onBearBeaten?.(this, { name: 'Bear Fought Off', points: BEAR_POINTS * this.bearsBeaten });
     }
 
     loseGrapple() {
@@ -902,6 +973,9 @@ export class Player {
 
     // `result`: injuries already worked out (a landing that broke something).
     startCrash(type, energy, result = null) {
+        // Lost a bear fight with the board in his hands: back on his feet for the tumble.
+        const rp = this.rider.pose;
+        rp.free = 0; rp.lGrab = rp.rGrab = 0;
         this.state = 'crashed';
         this.crashT = 0;
         this.crashReported = false;
@@ -1015,18 +1089,32 @@ export class Player {
         const flip = this.switchStance ? Math.PI : 0;
         const yawQ = this._q.setFromAxisAngle(UP, this.yaw);
 
-        if (this.state === 'grapple') {
-            // Thrown around in its arms, flailing harder as you get loose.
-            const g = this.grapple;
-            const shake = Math.sin(time * 16) * 0.13 + Math.sin(time * 9.3) * 0.08;
-            // It holds you up, so on a steep side slope you don't lean out with the hill.
-            const want = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.7).normalize()).multiply(yawQ)
-                .multiply(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, shake * (1 + g.hit)))
-                .multiply(new THREE.Quaternion().setFromAxisAngle(UP, flip));
-            root.quaternion.slerp(want, 1 - Math.exp(-12 * dt));
+        if (this.state === 'ready' || this.state === 'mount') {
+            // Standing at the top with the board, or dropping in.
+            const tilt = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.6).normalize());
+            // Waiting, he stands three-quarters on to the camera up the hill so
+            // you see him and the board; he turns back side-on as he drops in.
+            const w = this.state === 'ready' ? 1 : 1 - ease01(Math.min(1, Math.max(0, (this.mountT - 0.1) / 0.6)));
+            root.quaternion.copy(tilt).multiply(yawQ).multiply(this._q3.setFromAxisAngle(UP, flip + (rider.goofy ? 0.87 : -0.87) * w));
             root.position.copy(this.pos);
-            rider.flail = 0.35 + g.meter * 0.5 + g.hit * 0.3;
-            rider.blendTo(POSES.crouch, 10, dt);
+            rider.flail = 0;
+            if (this.state === 'ready') rider.blendTo(readyPose(this._off, time), 8, dt);
+            else rider.blendTo(mountPose(this._off, this.mountT, time), 30, dt);
+            rider.update(time);
+            return;
+        }
+
+        if (this.state === 'grapple') {
+            // Out of the bindings and swinging the board at its head.
+            const g = this.grapple;
+            const d = g.dir, face = rider.goofy ? Math.atan2(d.z, -d.x) : Math.atan2(-d.z, d.x);
+            const want = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.8).normalize())
+                .multiply(this._q3.setFromAxisAngle(UP, face));
+            root.quaternion.slerp(want, 1 - Math.exp(-10 * dt));
+            root.position.copy(this.pos);
+            rider.flail = 0;
+            const a = g.dead ? 1 : g.swingT < SWING_HIT ? g.swingT / SWING_HIT : 1 - Math.min(1, (g.swingT - SWING_HIT) / 0.25);
+            rider.blendTo(fightPose(this._off, a, g.swings % 2 === 0 && g.swings > 0, time, g.meter), g.t < 0.3 ? 14 : 32, dt);
             rider.update(time);
             return;
         }
@@ -1086,6 +1174,10 @@ export class Player {
             root.quaternion.copy(tilt).multiply(yawQ)
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.lean + wob))
                 .multiply(new THREE.Quaternion().setFromAxisAngle(UP, flip));
+            if (this.turnIn > 0) {
+                root.quaternion.slerpQuaternions(this._fromQ, root.quaternion.clone(), 1 - ease01(this.turnIn));
+                this.turnIn = Math.max(0, this.turnIn - dt * 3.5);
+            }
             root.position.copy(this.pos);
 
             let base = POSES.ride;

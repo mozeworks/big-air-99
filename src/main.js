@@ -137,7 +137,11 @@ function game() {
             if (p.takeoff.popped) sound.pop(p.popPower);
             const v = p.vel;
             if (p.takeoff.nearLip) {
-                spray.emit(p.pos, { x: v.x * 0.5, y: 2, z: v.z * 0.5 }, 70, 3, 3);
+                // Snow kicked off the lip: a soft puff that hangs where you left
+                // the ground, and a few chips. (Seventy hard squares flying along
+                // with the rider used to sit between the camera and them.)
+                powder.emit(p.pos, { x: v.x * 0.15, y: 1.0, z: v.z * 0.15 }, 22, 2.2, 1.4, 0.7);
+                spray.emit(p.pos, { x: v.x * 0.12, y: 1.5, z: v.z * 0.12 }, 6, 2.5, 2);
                 if (cam.cinematic && p.takeoff.feature.photo !== false) {
                     // A photographer standing off the side of the landing,
                     // shooting up at the apex against the sky.
@@ -224,10 +228,18 @@ function game() {
         },
         onStruggle() {
             sound.struggle();
-            cam.shake = Math.max(cam.shake, 0.3);
+        },
+        // The board connecting with its head.
+        onClobber(p) {
+            sound.clobber();
+            cam.shake = Math.max(cam.shake, 0.55);
+            const b = p.bear.root.position;
+            tmp.set(b.x, b.y + 1.5, b.z);
+            spray.emit(tmp, { x: -p.grapple.dir.x, y: 1.5, z: -p.grapple.dir.z }, 8, 2.5, 1.5);
         },
         onBearBeaten(p, trick) {
-            sound.bearYelp();
+            sound.bearDeath();
+            cam.shake = 1;
             sound.trick(trick.points);
             showTrick(score(trick), 'rail');
         },
@@ -347,10 +359,8 @@ function game() {
             // After a crash you get up and keep riding — unless the board
             // snapped (hike up for a new one) or it's an ambulance job.
             if (panelKind === 'crash' && !player.boardSnapped && !body.hospitalized) keepRiding();
-            else {
-                if (body.hospitalized) body.rehab();
-                restart();
-            }
+            else if (body.hospitalized) { body.rehab(); restart(); }
+            else hikeBack();
         }
         if (e.code === 'KeyE' && panelOpen() && !body.hospitalized && body.injuries.length) {
             body.rest();
@@ -371,6 +381,36 @@ function game() {
         toast('Back on your feet — W to ride');
     }
 
+    // Hiking back up: a couple of seconds of him trudging uphill with his
+    // board on his shoulder, watched from up the hill, then the cut to the top.
+    const HIKE_TIME = 2.6;
+    const hike = { active: false, t: 0, cam: new THREE.Vector3() };
+    function hikeBack() {
+        if (hike.active) return;
+        cancelScenes();
+        hidePanel();
+        player.startHike();
+        hike.active = true;
+        hike.t = 0;
+        // Up the hill and off to the side toward the run, so he walks at us.
+        const side = player.pos.x > 0 ? -1 : 1;
+        hike.cam.set(player.pos.x + side * 3, 0, player.pos.z + 6.5);
+        hike.cam.y = Math.max(player.pos.y + 1.6, heightAt(hike.cam.x, hike.cam.z) + 1.3);
+        cam.look.set(player.pos.x, player.pos.y + 1, player.pos.z);
+    }
+    function stepHike(real) {
+        hike.t += real;
+        player.stepHike(real, time);
+        camera.position.copy(hike.cam);
+        cam.look.lerp(tmp.copy(player.pos).setY(player.pos.y + 1.0), 1 - Math.exp(-4 * real));
+        camera.lookAt(cam.look);
+        camera.fov += (45 - camera.fov) * Math.min(1, real * 4);
+        camera.updateProjectionMatrix();
+        sky.position.copy(camera.position);
+        shadow.update(player.pos.x, player.pos.y, player.pos.z, player.normal, 0, player.yaw);
+        if (hike.t > HIKE_TIME) { hike.active = false; restart(); }
+    }
+
     // Backspace can come mid-replay, mid-rescue or mid-celebration: drop
     // them without running what they'd show next.
     function cancelScenes() {
@@ -380,6 +420,7 @@ function game() {
         document.body.classList.remove('replaying');
         if (rescue.active) rescue.stop();
         celebration.stop();
+        hike.active = false;
     }
 
     function restart() {
@@ -1143,6 +1184,12 @@ function game() {
             render();
             return;
         }
+        if (hike.active) {
+            stepHike(real);
+            spray.update(real); powder.update(real);
+            render();
+            return;
+        }
         if (rescue.active) {
             stepRescue(real);
             spray.update(real); powder.update(real);
@@ -1212,7 +1259,7 @@ function game() {
         $('lip').textContent = warn ? `${next.name} ${Math.round(toNext)} m · MAX ${next.maxKmh}` : '';
         $('speed').parentElement.classList.toggle('hot', !!warn && kmh > next.maxKmh);
         const fight = player.grapple;
-        $('mash').classList.toggle('show', !!fight);
+        $('mash').classList.toggle('show', !!fight && !fight.dead);
         if (fight) {
             $('mash-bar').style.width = `${Math.max(0, fight.meter) * 100}%`;
             $('mash').classList.toggle('low', fight.meter < 0.25);

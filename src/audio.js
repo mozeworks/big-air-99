@@ -393,13 +393,39 @@ export class Sound {
         this.voice(t + 0.15, 0.4, 0.3, 260, 360, 'o');
     }
 
-    // One shove while the bear has hold of you: a thud and a grunt.
+    // Winding up a swing of the board at the bear: a whoosh and an effort grunt.
     struggle() {
         if (!this.ctx) return;
         const t = this.now, j = 0.9 + Math.random() * 0.25;
-        this.tone(t, 0.09, 0.35, 'sine', 170 * j, 70);
-        this.burst(t, 0.06, 0.3, 'lowpass', 1100 * j, 1);
-        if (Math.random() < 0.35) this.voice(t, 0.12, 0.2, 210 * j, 160, 'o');
+        this.burst(t, 0.12, 0.25, 'bandpass', 900 * j, 1.5, 2600 * j);
+        if (Math.random() < 0.6) this.voice(t, 0.16, 0.28, 230 * j, 150, Math.random() < 0.5 ? 'a' : 'o');
+    }
+
+    // The board landing on its head: a hard wooden THWACK with a meaty thud under it.
+    clobber() {
+        if (!this.ctx) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.2;
+        this.burst(t, 0.05, 1.0, 'highpass', 1800 * j, 0.8);
+        this.burst(t, 0.09, 0.8, 'bandpass', 700 * j, 2.5);
+        this.tone(t, 0.07, 0.5, 'triangle', 420 * j, 180);
+        this.tone(t, 0.18, 0.7, 'sine', 120 * j, 45);
+        // The bear's hurt grunt.
+        if (Math.random() < 0.7) this.voice(t + 0.03, 0.2, 0.3, 190 * j, 120, 'a');
+    }
+
+    // The bear going down for good: a long, deep, falling groan, then the
+    // thump of it hitting the snow.
+    bearDeath() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 2.2, 0.75, 170, 48, 'o');
+        this.voice(t + 0.04, 2.2, 0.45, 112, 36, 'a');
+        this.burst(t, 2.0, 0.3, 'lowpass', 500, 1.2, 90);
+        // Last breath out.
+        this.burst(t + 2.0, 0.9, 0.22, 'bandpass', 700, 1.5, 250);
+        // Thud as it lands on its back.
+        this.tone(t + 0.62, 0.45, 0.9, 'sine', 75, 28);
+        this.burst(t + 0.62, 0.3, 0.6, 'lowpass', 400, 1, 120);
     }
 
     // The bear giving up: a yelp, then whimpering off.

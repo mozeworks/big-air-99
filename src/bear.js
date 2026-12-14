@@ -5,6 +5,8 @@ import * as THREE from 'three';
 // it can rear up without moving the feet.
 const REACH = 1.1;   // it stops this far short: a swipe away, not on top of you
 const FUR = 0x4a2f1c, FUR_DARK = 0x2e1d11, SNOUT = 0x8a6a4a;
+// Points on the body (y, z) that can touch the snow as it goes over.
+const DEAD_PTS = [[0.525, -0.8], [0.525, 0.8], [1.375, -0.8], [1.375, 0.8], [1.6, 0.35], [0.97, 1.23], [1.53, 1.23], [0.97, 0.67]];
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 
 export class Bear {
@@ -44,6 +46,7 @@ export class Bear {
         this.t = 0;
         this.active = false;
         this.fleeing = false;
+        this.dying = false;
         this.away = new THREE.Vector3();
     }
 
@@ -56,6 +59,8 @@ export class Bear {
         this.t = 0;
         this.active = true;
         this.fleeing = false;
+        this.dying = false;
+        this.body.rotation.z = this.head.rotation.z = 0;
         this.root.visible = true;
     }
 
@@ -90,19 +95,57 @@ export class Bear {
     // he landed one (it rocks back).
     wrestle(dt, target, g, groundAt) {
         this.t += dt;
-        // Rearing swings its chest back behind its feet, so step right in to
-        // get its paws on him.
-        const p = this.root.position, near = 0.5 + g.meter * 0.12 + g.hit * 0.12;
+        // Reared up a board's length off, clawing at him; each hit knocks it back a step.
+        const p = this.root.position, near = 0.95 + g.hit * 0.25;
         const reach = REACH + (near - REACH) * Math.min(1, g.t / 0.25);
         p.x = target.x + g.dir.x * reach;
         p.z = target.z + g.dir.z * reach;
         // Level with him on a steep side slope, not towering over or below.
         p.y = Math.min(target.y + 0.25, Math.max(target.y - 0.25, groundAt(p.x, p.z)));
         this.root.rotation.y = Math.atan2(-g.dir.x, -g.dir.z) + Math.sin(this.t * 7) * 0.12;
-        this.body.rotation.x = -0.9 - g.hit * 0.2 + Math.sin(this.t * 11) * 0.06;
-        this.head.rotation.x = Math.sin(this.t * 14) * 0.3;
+        this.root.rotation.z = 0;
+        // Groggier the closer he is to beating it: it sways and its head lolls.
+        const daze = g.meter;
+        this.body.rotation.x = -0.9 - g.hit * 0.35 + Math.sin(this.t * 11) * 0.06;
+        this.body.rotation.z = Math.sin(this.t * 3) * 0.12 * daze + g.hit * 0.25 * (this.side = g.hit > 0.95 ? -(this.side || 1) : (this.side || 1));
+        this.head.rotation.x = Math.sin(this.t * 14) * 0.3 * (1 - g.hit) + g.hit * 0.7;
+        this.head.rotation.z = g.hit * 0.6 * this.side + Math.sin(this.t * 4) * 0.3 * daze;
         this.legs[0].rotation.x = -0.7 + Math.sin(this.t * 13) * 0.5;
         this.legs[1].rotation.x = -0.7 - Math.sin(this.t * 13) * 0.5;
+    }
+
+    // Clobbered: topples over backwards (away from him, along `dir`) and stays down.
+    die(dir) {
+        this.active = false;
+        this.fleeing = false;
+        this.dying = true;
+        this.t = 0;
+        this.away.copy(dir);
+        this.root.rotation.y = Math.atan2(-dir.x, -dir.z);
+        this.fallFrom = this.body.rotation.x;
+    }
+
+    stepDie(dt, groundAt) {
+        this.t += dt;
+        const p = this.root.position;
+        // A stagger back, then down flat on its back with a bounce.
+        const k = Math.min(1, this.t / 0.7), fall = k * k;
+        const bounce = this.t > 0.7 ? Math.exp(-(this.t - 0.7) * 7) * Math.abs(Math.sin((this.t - 0.7) * 18)) * 0.12 : 0;
+        p.addScaledVector(this.away, Math.max(0, 1.4 - this.t * 2) * dt);
+        // Pitching on back past upright to flat on its back, belly up: lift
+        // it so its lowest point (body box, head, hump) rests on the snow.
+        const ang = this.fallFrom + (-Math.PI - this.fallFrom) * fall + bounce;
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        let low = 0;
+        for (const [y, z] of DEAD_PTS) low = Math.min(low, y * c - z * sn);
+        p.y = groundAt(p.x, p.z) - low;
+        this.body.rotation.x = ang;
+        this.body.rotation.z *= Math.exp(-6 * dt);
+        this.head.rotation.x = 0.4 * fall;
+        this.head.rotation.z = 0.7 * fall;
+        // Legs go stiff in the air.
+        this.legs.forEach((leg, i) => { leg.rotation.x += ((i < 2 ? -0.5 : 0.4) + (i % 2 ? 0.15 : -0.15) - leg.rotation.x) * Math.min(1, 8 * dt); });
+        if (this.t > 12) this.hide();
     }
 
     // Had enough: turn round and run off the way `dir` points.
@@ -130,12 +173,14 @@ export class Bear {
     hide() {
         this.active = false;
         this.fleeing = false;
+        this.dying = false;
+        this.body.rotation.z = this.head.rotation.z = 0;
         this.root.visible = false;
     }
 
     snapshot() {
         return { visible: this.root.visible, pos: this.root.position.clone(), rotY: this.root.rotation.y, bodyX: this.body.rotation.x,
-            headX: this.head.rotation.x, legs: this.legs.map(l => l.rotation.x) };
+            headX: this.head.rotation.x, bodyZ: this.body.rotation.z, headZ: this.head.rotation.z, legs: this.legs.map(l => l.rotation.x) };
     }
 
     restore(s) {
@@ -144,6 +189,8 @@ export class Bear {
         this.root.rotation.y = s.rotY;
         this.body.rotation.x = s.bodyX;
         this.head.rotation.x = s.headX;
+        this.body.rotation.z = s.bodyZ || 0;
+        this.head.rotation.z = s.headZ || 0;
         this.legs.forEach((l, i) => { l.rotation.x = s.legs[i]; });
     }
 }

@@ -277,7 +277,9 @@ export const POSES = {
 };
 
 // Every pose gets every key so poses can be blended into each other.
-const POSE_DEFAULTS = { lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
+// free: 0 strapped in, 1 off the board standing on lFoot / rFoot (rig
+// space), with the board wherever board / boardRot put it, e.g. in the hands.
+const POSE_DEFAULTS = { free: 0, lFoot: [0, 0.07, -0.17], rFoot: [0, 0.07, 0.17], lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
     lElbow: [-0.2, -1, -0.5], rElbow: [-0.2, -1, 0.5],
     // Ragdoll: when rag > 0.5 the torso / head / board orientations come from
     // these quaternions [x, y, z, w] instead of the Euler angles (see ragdoll.js).
@@ -384,7 +386,11 @@ export class Rider {
             const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.13, 0.12), mat(COLORS.boot));
             boot.position.set(0.02, 0.1, z);
             binding.rotation.y = boot.rotation.y = z < 0 ? -0.25 : 0.2;
-            this.board.add(binding, boot);
+            this.board.add(binding);
+            // Boots live on the rig, not the board, so they can step out of
+            // the bindings (pose.free); update() puts them on the feet.
+            this.rig.add(boot);
+            (this.boots ||= []).push(boot);
         }
         this.rig.add(this.board);
 
@@ -701,6 +707,15 @@ export class Rider {
             if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
             const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
             foot.set(0, 0.12, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            const boot = this.boots[sideZ < 0 ? 0 : 1], by = sideZ < 0 ? -0.25 : 0.2;
+            boot.position.set(0.02, 0.1, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            boot.quaternion.copy(this.board.quaternion).multiply(this._q.setFromAxisAngle(UP, by));
+            if (p.free > 0) {
+                const f = sideZ < 0 ? p.lFoot : p.rFoot, k = Math.min(1, p.free);
+                foot.lerp(grabW.set(f[0], f[1], f[2]), k);
+                boot.position.lerp(grabW.set(f[0] + 0.03, f[1] - 0.02, f[2]), k);
+                boot.quaternion.slerp(this._q.setFromAxisAngle(UP, by), k);
+            }
             solveIK(j, foot, THIGH, SHIN, legPole, knee, jEnd);
             placeLimb(thigh, j, knee);
             placeLimb(shin, knee, jEnd);
