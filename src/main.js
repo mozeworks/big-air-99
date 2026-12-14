@@ -98,6 +98,25 @@ function game() {
 
     let runScore = 0;
     const OUTRUN_POINTS = 10000;
+
+    // Combo: chain tricks without stopping and each one pays more, x1, x2
+    // ... up to x5. Ride COMBO_WINDOW seconds on the snow without one, land
+    // heavy or crash, and the chain breaks. Points also fill the boost
+    // meter; hold Shift on the snow to burn it.
+    const COMBO_WINDOW = 5, COMBO_MAX = 5, BOOST_BURN = 0.33;
+    const combo = { mult: 1, count: 0, timer: 0 };
+    let boost = 0;   // 0..1
+    function score(trick) {
+        const points = trick.points * combo.mult;
+        runScore += points;
+        boost = Math.min(1, boost + 0.05 + Math.min(0.45, trick.points / 4000));
+        const shown = { ...trick, points, combo: combo.mult > 1 ? combo.mult : 0 };
+        combo.count++;
+        combo.mult = Math.min(COMBO_MAX, 1 + combo.count);
+        combo.timer = COMBO_WINDOW;
+        return shown;
+    }
+    function breakCombo() { combo.mult = 1; combo.count = 0; combo.timer = 0; }
     let outran = false;
     let best = 0;
     try { best = Number(localStorage.getItem('snowboard.best') || 0); } catch { }
@@ -145,11 +164,12 @@ function game() {
             if (Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1) powder.emit(p.pos, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.min(90, 30 + info.vn * 6), 3.5, 2.2, 0.8);
             cam.shake = Math.min(1, info.vn / 14);
             if (trick) {
-                runScore += trick.points;
-                showTrick(trick, quality);
+                showTrick(score(trick), quality);
             } else if (quality !== 'clean') {
                 showTrick({ name: '', points: 0 }, quality);
             }
+            if (quality === 'clean') boost = Math.min(1, boost + 0.06);
+            if (quality === 'heavy') breakCombo();
             if (hurt) flashInjury(hurt.injuries);
             updateBodyHud();
         },
@@ -159,24 +179,19 @@ function game() {
         onRail(p, rail) {
             sound.railOff();
             sound.trick(rail.points);
-            runScore += rail.points;
-            showTrick({ name: rail.name, points: rail.points }, 'rail');
+            showTrick(score({ name: rail.name, points: rail.points }), 'rail');
         },
         onBonk(p, trick, fly) {
             sound.bonk(1, fly);
             sound.trick(trick.points);
-            runScore += trick.points;
-            showTrick(trick, 'rail');
+            showTrick(score(trick), 'rail');
             spray.emit(p.pos, { x: 0, y: 1.5, z: 0 }, 25, 2, 1.5);
         },
         onBarrelSmash(p, trick, k) {
             sound.bonk(0.5 + k * 0.5, true);
             cam.shake = Math.max(cam.shake, 0.25 + k * 0.3);
             spray.emit(p.pos, { x: p.vel.x * 0.3, y: 1.5, z: p.vel.z * 0.3 }, 30, 2.5, 2);
-            if (trick) {
-                runScore += trick.points;
-                showTrick(trick, 'rail');
-            }
+            if (trick) showTrick(score(trick), 'rail');
         },
         onReturned() {
             sound.patrol();
@@ -214,8 +229,7 @@ function game() {
         onBearBeaten(p, trick) {
             sound.bearYelp();
             sound.trick(trick.points);
-            runScore += trick.points;
-            showTrick(trick, 'rail');
+            showTrick(score(trick), 'rail');
         },
         onCrash(p, type, energy) {
             sound.crash(type, Math.min(1, Math.max(0, (energy - 6) / 10)), body.hospitalized);
@@ -229,6 +243,8 @@ function game() {
                 blood.bleed(p.pos, 1.8);
             }
             cam.shake = 1;
+            breakCombo();
+            boost *= 0.5;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
         },
@@ -247,7 +263,7 @@ function game() {
             blood.clear();
             replay.frames.length = 0;
             replay.crashIndex = -1;
-            runScore = 0;
+            runScore = 0; breakCombo(); boost = 0;
             cam.mode = 'chase';
             cam.snap = true;
             toast('Ski patrol: no parking on the run! Hiked you back up — W to drop in', true);
@@ -287,7 +303,7 @@ function game() {
     const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
     const avalanche = new Avalanche(scene, heightAt);
     avalanche.reset(avalancheOdds);
-    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, trails, heightAt, renderer, scene };
+    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -302,12 +318,13 @@ function game() {
     }
 
     // -------------------------------------------------------- input
-    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, stiffy: false };
+    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, stiffy: false, boostKey: false, boost: false };
     const KEYS = {
         ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
         ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
         // Left hand steers (WASD, arrows also work), right hand grabs.
         Space: 'jump', KeyH: 'method', KeyJ: 'indy', KeyK: 'tail', KeyL: 'stiffy',
+        ShiftLeft: 'boostKey', ShiftRight: 'boostKey',
     };
     // Cmd+C, Ctrl+S and friends belong to the browser, not the game.
     const shortcut = e => e.metaKey || e.ctrlKey || e.altKey;
@@ -378,7 +395,7 @@ function game() {
         blood.clear();
         replay.frames.length = 0;
         replay.crashIndex = -1;
-        runScore = 0;
+        runScore = 0; breakCombo(); boost = 0;
         cam.mode = 'chase';
         cam.snap = true;
         showTitle();
@@ -479,7 +496,7 @@ function game() {
         const labels = { clean: 'CLEAN LANDING', sketchy: 'SKETCHY', heavy: 'HEAVY LANDING', crash: '', rail: '' };
         el.innerHTML = `${trick.name ? `<div class="name">${trick.name}</div>` : ''}`
             + (quality === 'crash' ? '<div class="name red">WIPEOUT</div>' : '')
-            + (trick.points ? `<div class="pts">+${trick.points.toLocaleString()}</div>` : '')
+            + (trick.points ? `<div class="pts">+${trick.points.toLocaleString()}${trick.combo ? ` <span class="combo-tag">COMBO ×${trick.combo}</span>` : ''}</div>` : '')
             + (labels[quality] ? `<div class="q q-${quality}">${labels[quality]}${trick.mult ? ` ×${trick.mult}` : ''}</div>` : '');
         el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
         trickTimer = 2.6;
@@ -667,7 +684,7 @@ function game() {
             if (q > 0) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.5, p.pos.z - 3), q);
             if (cam.tube > 0.001) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.6, p.pos.z - 6), cam.tube);
             if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-(10 - q * 5) * dt));
-            const fovTarget = 62 + fast * 18;
+            const fovTarget = 62 + fast * 18 + (input.boost ? 7 : 0);
             camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 3);
             cam.snap = false;
         }
@@ -1094,7 +1111,7 @@ function game() {
         // Speed lines from about 55 km/h, full by 85, only on the live chase cam.
         const live = !replay.active && !celebration.active && !rescue.active && !cam.fixed && cam.mode === 'chase'
             && (player.state === 'ride' || player.state === 'air' || player.state === 'rail');
-        speedLines.update(real, live ? Math.min(1, Math.max(0, (player.speed - 15.3) / 8.3)) : 0, 0.5, 0.48, retro ? 0.5 : 1);
+        speedLines.update(real, live ? Math.max(input.boost ? 0.8 : 0, Math.min(1, Math.max(0, (player.speed - 15.3) / 8.3))) : 0, 0.5, 0.48, retro ? 0.5 : 1);
         sound.update(player, input, replay.active || panelOpen());
         flurries.update(real, camera.position);
 
@@ -1127,9 +1144,14 @@ function game() {
         }
 
         if (demo) autopilot();
+        // Boost burns only on the snow, while there's some in the tank.
+        input.boost = input.boostKey && boost > 0 && player.state === 'ride' && !panelOpen();
+        if (input.boost) boost = Math.max(0, boost - BOOST_BURN * dt);
         if (!panelOpen()) {
             if (player.state === 'ready' && (input.up || input.down || input.left || input.right)) $('title').classList.remove('show');
             player.update(dt, input, time);
+            // The chain only times out while you're riding along on the snow.
+            if (combo.count && player.state === 'ride' && (combo.timer -= dt) <= 0) breakCombo();
             if (player.state !== 'ready') record(time);
         } else {
             if (player.state === 'crashed') player.stepGear(dt);
@@ -1168,6 +1190,12 @@ function game() {
         $('air').textContent = air > 1 ? `${air.toFixed(1)} m` : '';
         $('score').textContent = runScore.toLocaleString();
         $('best').textContent = best.toLocaleString();
+        $('boost-bar').style.width = `${boost * 100}%`;
+        $('boost').classList.toggle('on', input.boost);
+        $('boost').classList.toggle('full', boost >= 1);
+        $('combo').classList.toggle('show', combo.count > 0);
+        $('combo-mult').textContent = `×${combo.mult}`;
+        $('combo-time').style.width = `${Math.max(0, combo.timer / COMBO_WINDOW) * 100}%`;
         // Next feature ahead, how far, and how fast you can hit it.
         const next = FEATURES.find(f => f.lip > player.s && (f.side !== 'left' || player.s < CLIFF_S - 60 || player.pos.x < CLIFF_X));
         const toNext = next ? next.lip - player.s : Infinity;

@@ -8,7 +8,7 @@ import { Ragdoll } from './ragdoll.js';
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
 const DRAG = 0.0036, DRAG_TUCK = 0.0024, DRAG_BRAKE = 0.007;
-const BOOST_ACC = 5.5;   // m/s² while boosting (the meter is run by main.js)
+const BOOST_ACC = 4;   // m/s² while boosting (the meter is run by main.js)
 const TURN_RATE = 1.8;
 const GRIP = 8;
 // Ollie pop speed (m/s off the snow): a quick tap to a fully loaded pop.

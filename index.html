@@ -38,6 +38,18 @@
     #mirror.show { display: block; }
     #mirror div { position: absolute; top: 100%; left: -60px; right: -60px; margin-top: 8px; text-align: center; font: italic 900 22px Impact, 'Arial Black', sans-serif; color: #ff3b30; letter-spacing: 2px; animation: hot .4s steps(2) infinite; }
     .score { font: italic 900 34px Impact, 'Arial Black', sans-serif; }
+    #boost { margin-top: 8px; width: 170px; }
+    #boost .label { font-size: 11px; letter-spacing: 2px; }
+    #boost .label b { background: #fff2; padding: 0 4px; border-radius: 2px; font-size: 10px; margin-left: 4px; }
+    #boost-bar { height: 100%; width: 0; background: linear-gradient(90deg, #2fa8ff, #7de0ff); }
+    #boost.full #boost-bar { background: linear-gradient(90deg, #7de0ff, #fff); animation: hot .5s steps(2) infinite; }
+    #boost.on .hb { border-color: #7de0ff; box-shadow: 0 0 10px #7de0ff; }
+    #combo { font: italic 900 28px Impact, 'Arial Black', sans-serif; color: #ffe14a; margin-top: 4px; opacity: 0; transition: opacity .2s; }
+    #combo.show { opacity: 1; }
+    #combo small { font-size: 14px; letter-spacing: 2px; color: #fff; }
+    #combo .ct { height: 4px; width: 110px; margin: 2px 0 0 auto; background: #0006; }
+    #combo-time { height: 100%; background: #ffe14a; }
+    #trick .combo-tag { color: #ffe14a; font-size: 24px; margin-left: 8px; }
     .best { font-size: 12px; opacity: 0.85; margin-top: 2px; }
     .health { margin-top: 10px; width: 210px; margin-left: auto; }
     .health .label { font-size: 11px; letter-spacing: 2px; display: flex; justify-content: space-between; }
@@ -130,10 +142,12 @@
         <div class="speed"><span id="speed">0</span><small>KM/H</small></div>
         <div id="air"></div>
         <div id="lip"></div>
+        <div id="boost"><div class="label">BOOST <b>SHIFT</b></div><div class="hb"><div id="boost-bar"></div></div></div>
     </div>
     <div class="tr">
         <div class="score" id="score">0</div>
         <div class="best">BEST <span id="best">0</span></div>
+        <div id="combo"><span id="combo-mult">×1</span> <small>COMBO</small><div class="ct"><div id="combo-time"></div></div></div>
         <div class="health">
             <div class="label"><span>BODY</span><span id="health-num">100</span></div>
             <div class="hb"><div id="health-bar"></div></div>
@@ -149,7 +163,7 @@
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
     <div id="toast"></div>
     <div class="help">
-        <b>A D</b> carve / spin &nbsp; <b>W S</b> tuck · brake / flip in air &nbsp; <b>SPACE</b> ollie &nbsp;
+        <b>A D</b> carve / spin &nbsp; <b>W S</b> tuck · brake / flip in air &nbsp; <b>SPACE</b> ollie &nbsp; <b>SHIFT</b> boost &nbsp;
         <b>H</b> method <b>J</b> indy <b>K</b> tail grab <b>L</b> stiffy — let go before you land &nbsp; <b>⌫</b> restart &nbsp; <b>C</b> photo cam &nbsp; <b>V</b> pixels &nbsp; <b>M</b> sound
     </div>
 </div>
@@ -162,6 +176,7 @@
         <b>A D</b><span>Carve on snow, spin in the air</span>
         <b>S</b><span>Brake on snow, backflip in the air</span>
         <b>SPACE</b><span>Hold to load, release on the lip to ollie</span>
+        <b>SHIFT</b><span>Boost. Tricks fill the meter; chain them for a combo multiplier</span>
         <b>H J K L</b><span>Grabs: method, indy, tail grab, stiffy. Hold to tweak, switch keys to combo</span>
     </div>
     <div id="title-body"></div>
