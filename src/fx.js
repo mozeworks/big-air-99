@@ -52,6 +52,16 @@ export class BlobShadow {
     }
 }
 
+// Square particles right in front of the lens blow up into big white
+// blocks. Shrink them away inside the last couple of meters instead.
+function nearFade(material, near = 0.7, far = 2.2) {
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader.replace('#include <fog_vertex>',
+            `#include <fog_vertex>\n\tgl_PointSize *= smoothstep(${near.toFixed(2)}, ${far.toFixed(2)}, -mvPosition.z);`);
+    };
+    return material;
+}
+
 export class Spray {
     constructor(scene, max = 600) {
         this.max = max;
@@ -61,7 +71,7 @@ export class Spray {
         this.next = 0;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-        this.points = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false }));
+        this.points = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false })));
         this.points.frustumCulled = false;
         scene.add(this.points);
         for (let i = 0; i < max; i++) this.pos[i * 3 + 1] = -1e5;

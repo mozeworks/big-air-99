@@ -10,6 +10,7 @@ import { Celebration } from './celebrate.js';
 import { Herd } from './deer.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Sound } from './audio.js';
+import { SpeedLines } from './speedlines.js';
 import { POSES, GRABS, Rider, clonePose, blendPose } from './rider.js';
 
 const params = new URLSearchParams(location.search);
@@ -85,6 +86,7 @@ function game() {
     const course = buildCourse(scene);
     // Tracks in the snow (see snowtrails.js). They last the whole session.
     const trails = new SnowTrails(renderer);
+    const speedLines = new SpeedLines(renderer.domElement);
     trails.applyTo(course.terrain.material);
     const body = new Body(!params.has('demo'));
     const spray = new Spray(scene);
@@ -581,11 +583,21 @@ function game() {
             tmp.lerp(tmp2.set(-0.3, 0, -1).normalize(), q).normalize();
             cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-(3 - q * 1.6) * dt)).normalize();
 
+            // Close and low behind the rider, SSX style. Speed pulls the
+            // camera back a little and up, and widens the lens (below).
             // In the air, rise with the rider's height so the landing is in view.
             const lift = landing ? Math.min(6, p.heightAboveGround * 0.4) : 0;
-            const back = p.state === 'crashed' ? 9 : 7.2 + lift * 0.3;
+            const fast = Math.min(1, Math.max(0, (p.speed - 6) / 22));
+            const back = p.state === 'crashed' ? 8 : 4.2 + fast * 0.7 + lift * 0.45;
             tmp2.copy(p.pos).addScaledVector(cam.dir, -back);
-            tmp2.y = Math.max(p.pos.y + 2.7 + lift, heightAt(tmp2.x, tmp2.z) + 1.4);
+            tmp2.y = Math.max(p.pos.y + 2.0 + fast * 0.4 + lift, heightAt(tmp2.x, tmp2.z) + 1.0);
+            // Keep the sightline to the rider clear of the snow in between
+            // (a kicker lip or a roller right in front of the low camera).
+            for (const f of [0.25, 0.5, 0.75]) {
+                const sx = tmp2.x + (p.pos.x - tmp2.x) * f, sz = tmp2.z + (p.pos.z - tmp2.z) * f;
+                const need = (heightAt(sx, sz) + 0.4 - (p.pos.y + 0.6) * f) / (1 - f);
+                if (need > tmp2.y) tmp2.y = need;
+            }
             if (q > 0) {
                 // Quarter pipe view: stand out on the run (never up against
                 // the wall), behind and a bit above the coping, so the whole
@@ -612,22 +624,33 @@ function game() {
                 tmp3.set(T.x + (p.pos.x - T.x) * 0.4, tubeFloor(cs) + 1.9, -cs);
                 tmp2.lerp(tmp3, cam.tube);
             }
+            // The follow lags behind by speed / rate; lead the target by most
+            // of that so the camera stays close at speed instead of drifting
+            // back to where it used to sit.
+            const rate = 7 - q * 4 + (cam.tube || 0) * 6;
+            if (p.state !== 'crashed') { tmp2.x += p.vel.x * 0.75 / rate; tmp2.z += p.vel.z * 0.75 / rate; }
             if (cam.snap) camera.position.copy(tmp2);
-            else camera.position.lerp(tmp2, 1 - Math.exp(-(7 - q * 4 + (cam.tube || 0) * 6) * dt));
+            else camera.position.lerp(tmp2, 1 - Math.exp(-rate * dt));
 
-            tmp.copy(p.pos).addScaledVector(cam.dir, 5); tmp.y = p.pos.y + 0.7;
+            // Aim just ahead of the rider at hip height: rider big in frame,
+            // the run ahead filling the top half rather than sky.
+            tmp.copy(p.pos).addScaledVector(cam.dir, 4); tmp.y = p.pos.y + 0.5;
             // Coming down: aim partway at the landing spot.
             if (landing && p.vel.y < 0) tmp.lerp(landing.pos, Math.min(0.45, 0.15 + p.heightAboveGround * 0.04));
             // On the quarter pipe aim at the rider, a little downhill of them.
             if (q > 0) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.5, p.pos.z - 3), q);
             if (cam.tube > 0.001) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.6, p.pos.z - 6), cam.tube);
             if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-(10 - q * 5) * dt));
-            const fovTarget = 60 + Math.min(14, p.speed * 0.45);
+            const fovTarget = 62 + fast * 18;
             camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 3);
             cam.snap = false;
         }
 
         camera.lookAt(cam.look);
+        // Bank a little into carves.
+        const bank = cam.mode === 'chase' && (cam.qp || 0) < 0.05 && (cam.tube || 0) < 0.05 && p.state === 'ride' ? (p.lean || 0) * 0.15 : 0;
+        cam.roll = (cam.roll || 0) + (bank - (cam.roll || 0)) * Math.min(1, dt * 4);
+        camera.rotateZ(cam.roll);
         const wob = body.effects.wobble;
         if (cam.shake > 0 || wob > 0) {
             const k = cam.shake * 0.12;
@@ -1028,6 +1051,10 @@ function game() {
         timeScale += ((player.slowmo ? 0.45 : 1) - timeScale) * Math.min(1, real * 6);
         const dt = real * timeScale;
         time += dt;
+        // Speed lines from about 55 km/h, full by 85, only on the live chase cam.
+        const live = !replay.active && !celebration.active && !rescue.active && !cam.fixed && cam.mode === 'chase'
+            && (player.state === 'ride' || player.state === 'air' || player.state === 'rail');
+        speedLines.update(real, live ? Math.min(1, Math.max(0, (player.speed - 15.3) / 8.3)) : 0, 0.5, 0.48, retro ? 0.5 : 1);
         sound.update(player, input, replay.active || panelOpen());
         flurries.update(real, camera.position);
 
