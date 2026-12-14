@@ -180,10 +180,13 @@ export function hikePose(out, t, hasBoard) {
     set3(p.knee, 1, 0.2, 0);
     set3(p.lHand, -0.2 * s + 0.12, 0.82, -0.28);
     if (hasBoard) {
-        const at = new THREE.Vector3(-0.02, 1.52 + Math.abs(c) * 0.02, 0.22);
-        aim(_q, _v.set(0.8, 0.45, 0.05), _a.set(-0.45, 0.8, 0).normalize().clone());
-        placeBoard(p, _q, [0, -0.02, 0.05], at);
-        grip(p, null, [0.12, 0.03, -0.3]);
+        // Under his back-hand arm: on its edge against his side, nose
+        // forward and a touch down, his hand hooked under the bottom edge.
+        const at = new THREE.Vector3(0.02, 1.07 + Math.abs(c) * 0.015, 0.38);
+        aim(_q, _v.set(1, -0.12, 0), _a.set(0, 0, -1).clone());
+        placeBoard(p, _q, [0, 0, 0], at);
+        grip(p, null, [-0.13, 0, -0.12]);
+        set3(p.rElbow, -0.4, -0.5, 1);
     } else {
         set3(p.rHand, 0.2 * s + 0.12, 0.82, 0.28);
         p.rGrab = 0;
