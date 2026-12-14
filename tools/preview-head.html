@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Preview: head</title>
+<style>html,body{margin:0;height:100%;background:#d9dde2;overflow:hidden}#info{position:fixed;left:8px;top:6px;font:12px monospace;color:#333}</style>
+</head>
+<body>
+<div id="info"></div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { buildHead } from '../src/riderparts/head.js';
+
+const COLORS = { jacket: 0xe8532b, panel: 0x8a8f99, pants: 0x17181c, glove: 0x111111, skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x141414, goggle: 0xf2e019, boot: 0x2b2d33 };
+const q = new URLSearchParams(location.search);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xd9dde2);
+scene.add(new THREE.HemisphereLight(0xeef4ff, 0x9aa3ad, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(3, 5, -2);
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
+
+const UP = new THREE.Vector3(0, 1, 0);
+function placeLimb(mesh, a, b) {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = d.length();
+    mesh.position.copy(a);
+    mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(len || 1));
+    mesh.scale.set(1, len, 1);
+}
+
+// New head on a stub torso, neck placed with placeLimb like rider.js does.
+function rig(x, built) {
+    const g = new THREE.Group();
+    g.position.x = x;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.5, 12).translate(0, 0.25, 0), new THREE.MeshLambertMaterial({ color: COLORS.jacket }));
+    torso.scale.z = 1.1;
+    g.add(torso);
+    const neckPt = new THREE.Vector3(0, 0.52 + 0.04, 0);
+    const head = built.head;
+    head.position.copy(neckPt).add(new THREE.Vector3(0, q.has("off") ? +q.get("off") : 0.16, 0));
+    head.rotation.set(0, 0, -0.08);
+    g.add(head);
+    const collar = new THREE.Vector3(0, 0.5, 0);
+    placeLimb(built.neck, collar, head.position);
+    g.add(built.neck);
+    return g;
+}
+const built = buildHead(COLORS);
+scene.add(rig(0, built));
+
+// Old head for comparison.
+function oldHead() {
+    const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+    const head = new THREE.Group();
+    head.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.115, 0), mat(COLORS.skin)));
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.125, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(COLORS.beanie));
+    beanie.position.y = 0.02;
+    const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.2), mat(COLORS.goggle));
+    goggles.position.set(0.095, 0.01, 0);
+    const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.035, 8), mat(0x111111));
+    strap.position.y = 0.01;
+    head.add(beanie, strap, goggles);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.062, 1, 7).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: COLORS.skin }));
+    return { head, neck };
+}
+if (!q.has('solo')) scene.add(rig(0.6, oldHead()));
+
+let tris = 0;
+const count = o => o.traverse(m => { if (m.isMesh) { const g = m.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+count(built.head); count(built.neck);
+document.getElementById('info').textContent = `new head+beanie+goggles+neck: ${Math.round(tris)} tris`;
+window.__tris = tris;
+
+const target = new THREE.Vector3(q.has('solo') ? 0 : 0.3, 0.68, 0);
+let ang = q.has('a') ? +q.get('a') : 0.6;
+const dist = q.has('d') ? +q.get('d') : (q.has('solo') ? 1.1 : 1.9);
+const spin = !q.has('a');
+function frame() {
+    if (spin) ang += 0.006;
+    camera.position.set(target.x + Math.cos(ang) * dist, target.y + 0.12, target.z + Math.sin(ang) * dist);
+    camera.lookAt(target);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+</script>
+</body>
+</html>

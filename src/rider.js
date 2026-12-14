@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+// The body is built from chunky SSX-style parts (src/riderparts/); this file
+// owns the rig, the poses and the motion.
+import { buildTorso } from './riderparts/torso.js';
+import { buildArm } from './riderparts/arms.js';
+import { buildLeg, placeLeg } from './riderparts/legs.js';
+import { buildHead } from './riderparts/head.js';
+const HEAD_UP = 0.16;   // head centre above the neck point (the head is big now)
 
 // Rider rig. Everything lives in the root's local space:
 //   board long axis = Z (nose toward -Z, the travel direction),
@@ -19,7 +26,6 @@ const COLORS = {
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 // Cloth and skin: smooth shading so limbs read as soft fabric, not tin pipes.
-const soft = c => new THREE.MeshLambertMaterial({ color: c });
 
 // Secondary motion: each body part chases the posed target on its own damped
 // spring ([frequency Hz, damping ratio]). Hips react first, the torso a beat
@@ -313,26 +319,6 @@ export function blendPose(out, a, b, t) {
 // --------------------------------------------------------------- rig
 
 // r1 = radius at the limb's far end, r2 = at its start (hip, knee, shoulder...).
-function limbMesh(r1, r2, color, sides = 10) {
-    const g = new THREE.CylinderGeometry(r1, r2, 1, sides).translate(0, 0.5, 0);
-    return new THREE.Mesh(g, soft(color));
-}
-
-// An elliptical, tapered tube for the jacket: depth (x) / width (z) at the
-// bottom and top, so shoulders are broad and the waist is narrower.
-function jacketTube(h, bx, bz, tx, tz, color, y0 = 0) {
-    const g = new THREE.CylinderGeometry(1, 1, h, 12, 2);
-    const a = g.attributes.position;
-    for (let i = 0; i < a.count; i++) {
-        const t = (a.getY(i) + h / 2) / h;
-        a.setX(i, a.getX(i) * (bx + (tx - bx) * t));
-        a.setZ(i, a.getZ(i) * (bz + (tz - bz) * t));
-        a.setY(i, a.getY(i) + h / 2 + y0);
-    }
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, soft(color));
-}
-
 function placeLimb(mesh, a, b) {
     const d = new THREE.Vector3().subVectors(b, a);
     const len = d.length();
@@ -383,40 +369,27 @@ export class Rider {
         for (const z of [-STANCE, STANCE]) {
             const binding = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.13), mat(COLORS.binding));
             binding.position.set(0, 0.04, z);
-            const boot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.13, 0.12), mat(COLORS.boot));
-            boot.position.set(0.02, 0.1, z);
-            binding.rotation.y = boot.rotation.y = z < 0 ? -0.25 : 0.2;
+            binding.rotation.y = z < 0 ? -0.25 : 0.2;
             this.board.add(binding);
-            // Boots live on the rig, not the board, so they can step out of
-            // the bindings (pose.free); update() puts them on the feet.
-            this.rig.add(boot);
-            (this.boots ||= []).push(boot);
         }
         this.rig.add(this.board);
 
-        const pants = COLORS.pants, jacket = COLORS.jacket;
+        // Arms and legs: limb meshes placed joint to joint each frame.
+        const LA = buildArm(COLORS), RA = buildArm(COLORS);
+        const LL = buildLeg(COLORS, -1), RL = buildLeg(COLORS, 1);
         this.parts = {
-            // Baggy 90s pants: fitted at the waist, then straight wide legs
-            // that stack over the boots.
-            lThigh: limbMesh(0.125, 0.095, pants, 8), lShin: limbMesh(0.14, 0.125, pants, 8),
-            rThigh: limbMesh(0.125, 0.095, pants, 8), rShin: limbMesh(0.14, 0.125, pants, 8),
-            lUpper: limbMesh(0.055, 0.058, jacket), lFore: limbMesh(0.048, 0.052, jacket),
-            rUpper: limbMesh(0.055, 0.058, jacket), rFore: limbMesh(0.048, 0.052, jacket),
+            lThigh: LL.thigh, lShin: LL.shin, rThigh: RL.thigh, rShin: RL.shin,
+            lUpper: LA.upper, lFore: LA.fore, rUpper: RA.upper, rFore: RA.fore,
         };
         for (const k in this.parts) this.rig.add(this.parts[k]);
-        // Fill the knee so wide legs don't show a gap when they bend.
-        const kneeGeo = new THREE.SphereGeometry(0.127, 12, 8);
-        this.lKnee = new THREE.Mesh(kneeGeo, soft(pants));
-        this.rKnee = new THREE.Mesh(kneeGeo, soft(pants));
-        // Elbows: fill the bend so arms flex instead of hinging like pipes.
-        const elbowGeo = new THREE.SphereGeometry(0.054, 10, 6);
-        this.lElbowCap = new THREE.Mesh(elbowGeo, soft(COLORS.jacket));
-        this.rElbowCap = new THREE.Mesh(elbowGeo, soft(COLORS.jacket));
-        this.rig.add(this.lElbowCap, this.rElbowCap);
-        this.rig.add(this.lKnee, this.rKnee);
-
-        this.lGlove = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.09), mat(COLORS.glove));
-        this.rGlove = this.lGlove.clone();
+        this.lKnee = LL.knee; this.rKnee = RL.knee;
+        this.lElbowCap = LA.elbow; this.rElbowCap = RA.elbow;
+        this.rig.add(this.lElbowCap, this.rElbowCap, this.lKnee, this.rKnee);
+        // Boots live on the rig, not the board, so they can step out of the
+        // bindings (pose.free); update() puts them on the feet.
+        this.boots = [LL.boot, RL.boot];
+        this.rig.add(...this.boots);
+        this.lGlove = LA.glove; this.rGlove = RA.glove;
         this.rig.add(this.lGlove, this.rGlove);
 
         // Torso: three segments so the spine can bend and twist. The pelvis
@@ -426,62 +399,17 @@ export class Rider {
         this.torso = new THREE.Group();          // chest: full torso frame
         this.waist = new THREE.Group();          // ~70% of it
         this.pelvisG = new THREE.Group();        // ~40% of it
-        const chest = jacketTube(SPINE * 0.62, 0.12, 0.165, 0.125, 0.2, jacket, SPINE * 0.3);
-        const panel = jacketTube(0.17, 0.127, 0.198, 0.128, 0.203, COLORS.panel, SPINE * 0.56);
-        const collar = jacketTube(0.07, 0.1, 0.12, 0.075, 0.085, jacket, SPINE - 0.03);
-        this.torso.add(chest, panel, collar);
-        // Baggy 90s jacket: the hem flares out over the pants.
-        const belly = jacketTube(SPINE * 0.42, 0.14, 0.2, 0.12, 0.17, jacket, 0.02);
-        this.waist.add(belly);
-        const pelvis = jacketTube(0.17, 0.125, 0.19, 0.12, 0.18, pants, -0.1);
-        this.pelvisG.add(pelvis);
+        const T = buildTorso(COLORS);
+        this.torso.add(T.chest); this.waist.add(T.belly); this.pelvisG.add(T.pelvis);
         this.rig.add(this.torso, this.waist, this.pelvisG);
 
-        this.head = new THREE.Group();
-        const skull = new THREE.Mesh(new THREE.IcosahedronGeometry(0.115, 0), mat(COLORS.skin));
-        const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.125, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(COLORS.beanie));
-        beanie.position.y = 0.02;
-        const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.2), mat(COLORS.goggle));
-        goggles.position.set(0.095, 0.01, 0);
-        const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.035, 8), mat(0x111111));
-        strap.position.y = 0.01;
-        this.head.add(skull, beanie, strap, goggles);
-        // Grunge hair: shaggy brown chunks hanging out from under the back of
-        // the beanie to about the neck, uneven ends, nothing framing the face.
-        // A cap of hair under the beanie shows if the beanie gets knocked off.
-        const hair = new THREE.Group();
-        const hairMat = [mat(COLORS.hair), mat(COLORS.hairDark)];
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.117, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat[0]);
-        cap.position.set(-0.008, 0.012, 0);
-        hair.add(cap);
-        // [angle round the head (0 = face, PI = back), length, width, flare, splay]
-        // Uneven, piecey and flicking out at the ends: grunge, not a bob.
-        const strands = [
-            [2.15, 0.09, 0.035, 0.45, 0.2], [2.4, 0.14, 0.04, 0.3, -0.1], [2.62, 0.11, 0.035, 0.42, 0.15],
-            [2.85, 0.16, 0.042, 0.28, -0.12], [3.05, 0.12, 0.038, 0.4, 0.1], [3.25, 0.17, 0.04, 0.25, -0.05],
-            [3.45, 0.11, 0.036, 0.45, 0.18], [3.67, 0.15, 0.042, 0.3, -0.15], [3.9, 0.1, 0.035, 0.42, 0.12],
-            [4.12, 0.13, 0.038, 0.35, -0.2],
-            [2.75, 0.1, 0.04, 0.15, 0.05], [3.35, 0.12, 0.045, 0.12, -0.05],
-        ];
-        strands.forEach(([a, l, w, flare, splay], i) => {
-            const chunk = new THREE.Mesh(new THREE.BoxGeometry(0.02, l + 0.035, w).translate(0, -(l + 0.035) / 2, 0), hairMat[i % 3 === 1 ? 1 : 0]);
-            const r = i >= 10 ? 0.095 : 0.106;                               // a second layer just inside
-            chunk.position.set(Math.cos(a) * r, 0.03, Math.sin(a) * r);       // roots tucked under the beanie
-            chunk.rotation.y = -a;                                           // face outward
-            chunk.rotateZ(flare);                                            // flick out
-            chunk.rotateX(splay);                                            // messy
-            hair.add(chunk);
-        });
-        this.head.add(hair);
-        // Gear that can come off in a crash (see Debris).
-        this.gogglesSet = new THREE.Group();
-        this.head.remove(strap, goggles);
-        this.gogglesSet.add(strap, goggles);
-        this.head.add(this.gogglesSet);
-        this.gear = { beanie, goggles: this.gogglesSet, lGlove: this.lGlove, rGlove: this.rGlove, board: this.board };
+        // Head, with the beanie and goggles as gear that can come off in a crash (see Debris).
+        const H = buildHead(COLORS);
+        this.head = H.head;
+        this.gogglesSet = H.goggles;
+        this.gear = { beanie: H.beanie, goggles: H.goggles, lGlove: this.lGlove, rGlove: this.rGlove, board: this.board };
         this.rig.add(this.head);
-        // Bridges the collar and the skull so the head never floats.
-        this.neck = limbMesh(0.05, 0.062, COLORS.skin, 7);
+        this.neck = H.neck;
         this.rig.add(this.neck);
 
         for (const o of this.rig.children) o.traverse(m => { m.castShadow = false; });
@@ -717,8 +645,8 @@ export class Rider {
                 boot.quaternion.slerp(this._q.setFromAxisAngle(UP, by), k);
             }
             solveIK(j, foot, THIGH, SHIN, legPole, knee, jEnd);
-            placeLimb(thigh, j, knee);
-            placeLimb(shin, knee, jEnd);
+            placeLeg(thigh, j, knee);
+            placeLeg(shin, knee, jEnd);
             kneeCap.position.copy(knee);
         }
 
@@ -726,9 +654,9 @@ export class Rider {
         neck.set(0, SPINE + 0.04, 0).applyQuaternion(tq).add(hip);
         if (rag) {
             this.head.quaternion.set(p.headQ[0], p.headQ[1], p.headQ[2], p.headQ[3]).normalize();
-            this.head.position.copy(neck).add(tmp.set(0, 0.13, 0).applyQuaternion(this.head.quaternion));
+            this.head.position.copy(neck).add(tmp.set(0, HEAD_UP, 0).applyQuaternion(this.head.quaternion));
         } else {
-            this.head.position.copy(neck).add(tmp.set(0, 0.13, 0).applyQuaternion(tq));
+            this.head.position.copy(neck).add(tmp.set(0, HEAD_UP, 0).applyQuaternion(tq));
             this._e.set(p.head[0], p.head[1], p.head[2], 'YZX');
             this.head.quaternion.copy(tq).multiply(this._q.setFromEuler(this._e));
         }

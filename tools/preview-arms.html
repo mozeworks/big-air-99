@@ -1,0 +1,87 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Arms preview</title>
+<style>html,body{margin:0;height:100%;background:#d9dde2;overflow:hidden}#info{position:fixed;left:8px;top:8px;font:12px monospace;color:#333}</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head><body><div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { buildArm, buildOldArm } from '../src/riderparts/arms.js';
+
+const COLORS = { jacket: 0xe8532b, panel: 0x8a8f99, pants: 0x17181c, glove: 0x111111, skin: 0xe0b48f,
+    hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x141414, goggle: 0xf2e019, boot: 0x2b2d33 };
+const UP = new THREE.Vector3(0, 1, 0);
+function placeLimb(mesh, a, b) {
+    const d = new THREE.Vector3().subVectors(b, a); const len = d.length();
+    mesh.position.copy(a); mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(len || 1)); mesh.scale.set(1, len, 1);
+}
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xd9dde2);
+scene.add(new THREE.HemisphereLight(0xeef4ff, 0x9aa3b0, 1.4));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 5, 2); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50);
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode') || 'pair';
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshLambertMaterial({ color: 0xf4f6f9 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+function rig(parts, offsetZ, withTorso) {
+    const g = new THREE.Group(); g.position.z = offsetZ; scene.add(g);
+    g.add(parts.upper, parts.fore, parts.elbow, parts.glove);
+    if (withTorso) {
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 0.55, 12), new THREE.MeshLambertMaterial({ color: COLORS.jacket }));
+        t.scale.z = 1.2; t.position.set(0, 1.1, 0); g.add(t);
+        const h = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshLambertMaterial({ color: COLORS.skin }));
+        h.position.set(0, 1.55, 0); g.add(h);
+    }
+    return { g, parts };
+}
+function count(o) { let t = 0; o.traverse(m => { if (m.geometry) { const gg = m.geometry; t += (gg.index ? gg.index.count : gg.attributes.position.count) / 3; } }); return t; }
+
+const arms = [];
+let newTris = 0;
+if (mode === 'glove') {
+    const p = buildArm(COLORS); p.glove.scale.setScalar(4); p.glove.position.set(0, 0.6, 0); scene.add(p.glove);
+    newTris = count(p.glove);
+} else {
+    for (const s of [-1, 1]) {
+        const p = buildArm(COLORS);
+        newTris = count(p.upper) + count(p.fore) + count(p.elbow) + count(p.glove);
+        arms.push({ ...rig(p, 0, false), s });
+    }
+    // torso for proportion
+    rig({ upper: new THREE.Object3D(), fore: new THREE.Object3D(), elbow: new THREE.Object3D(), glove: new THREE.Object3D() }, 0, true);
+    const old = buildOldArm(COLORS);
+    arms.push({ ...rig(old, 0, false), s: -1, old: true });
+    arms[arms.length - 1].g.position.x = -1.0;
+    rig({ upper: new THREE.Object3D(), fore: new THREE.Object3D(), elbow: new THREE.Object3D(), glove: new THREE.Object3D() }, 0, true).g.position.x = -1.0;
+}
+document.getElementById('info').textContent = `new arm tris (one arm): ${newTris}`;
+window.__tris = newTris;
+
+const S = new THREE.Vector3(), E = new THREE.Vector3(), H = new THREE.Vector3(), d = new THREE.Vector3();
+let t0 = performance.now();
+function loop(now) {
+    const t = (now - t0) / 1000;
+    const freeze = params.get('t'); const tt = freeze ? +freeze : t;
+    for (const a of arms) {
+        const s = a.s, bend = 0.5 + 0.5 * Math.sin(tt * 0.9 + (s > 0 ? 1 : 0));
+        S.set(0, 1.31, 0.2 * s);
+        d.set(0.25 + 0.2 * s, -0.85, 0.45 * s).normalize(); E.copy(S).addScaledVector(d, 0.33);
+        d.set(0.9 - bend * 0.5, -0.3 + bend * 1.0, 0.25 * s).normalize(); H.copy(E).addScaledVector(d, 0.32);
+        placeLimb(a.parts.upper, S, E); placeLimb(a.parts.fore, E, H);
+        a.parts.elbow.position.copy(E); a.parts.glove.position.copy(H); a.parts.glove.quaternion.copy(a.parts.fore.quaternion);
+    }
+    const ang = (params.get('ang') ? +params.get('ang') : tt * 0.25);
+    const rad = mode === 'glove' ? 2.2 : 3.0, cy = mode === 'glove' ? 0.9 : 1.15;
+    camera.position.set(Math.cos(ang) * rad - (mode === 'glove' ? 0 : 0.5), cy + 0.35, Math.sin(ang) * rad);
+    camera.lookAt(mode === 'glove' ? 0 : -0.5, cy, 0);
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script></body></html>
