@@ -143,7 +143,9 @@ function buildTerrainMesh() {
                 if (n.y < 0.5) c.copy(ROCK);
                 if (s > LIP_S - 0.9 && s < LIP_S + 0.05) c.copy(LIP_DYE);
                 if (s > LIP2_S - 0.9 && s < LIP2_S + 0.05) c.copy(LIP_DYE);
-                if (s > MINI.lip - 0.7 && s < MINI.lip + 0.05 && Math.abs(x - MINI.x) < MINI.hw) c.copy(LIP_DYE);
+                // Just the lip row: vertex colours blend half a row each way,
+                // and a wider band filled the low chase cam as it crossed the jump.
+                if (s > MINI.lip - 0.3 && s < MINI.lip + 0.05 && Math.abs(x - MINI.x) < MINI.hw) c.copy(LIP_DYE);
                 if (ledgeWeight(x) > 0.5) {
                     if (s > CLIFF_S - 1.8 && s < CLIFF_S - 0.8) c.copy(LIP_DYE);
                     if (s > CLIFF_S - 0.75 && s <= CLIFF_S) c.copy(ROCK); // top of the rock face

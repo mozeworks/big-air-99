@@ -637,7 +637,11 @@ function game() {
             const fast = Math.min(1, Math.max(0, (p.speed - 6) / 22));
             const back = p.state === 'crashed' ? 8 : 4.2 + fast * 0.7 + lift * 0.45;
             tmp2.copy(p.pos).addScaledVector(cam.dir, -back);
-            tmp2.y = Math.max(p.pos.y + 2.0 + fast * 0.4 + lift, heightAt(tmp2.x, tmp2.z) + 1.0);
+            // While the rider's in the air the camera crosses the jump behind
+            // them; stand further off the snow then, so the lip (and its dye
+            // line) passing underneath doesn't fill the bottom of the frame.
+            cam.airLift = cam.snap ? 0 : (cam.airLift || 0) + ((p.state === 'air' ? 1 : 0) - (cam.airLift || 0)) * Math.min(1, dt * (p.state === 'air' ? 6 : 1.5));
+            tmp2.y = Math.max(p.pos.y + 2.0 + fast * 0.4 + lift, heightAt(tmp2.x, tmp2.z) + 1.0 + cam.airLift * 1.8);
             // Keep the sightline to the rider clear of the snow in between
             // (a kicker lip or a roller right in front of the low camera).
             for (const f of [0.25, 0.5, 0.75]) {
