@@ -69,6 +69,20 @@ function knitTex(color, ribs) {
     });
 }
 
+// Brim band: the same knit with an orange stripe edged in rust, running
+// round the hat (texture v runs up the band).
+function stripeKnitTex(color, ribs) {
+    const t = knitTex(color, ribs);
+    const cv = t.image, g = cv.getContext('2d'), w = cv.width, h = cv.height;
+    const band = (y0, y1, c) => { g.fillStyle = c; g.fillRect(0, Math.round(y0 * h), w, Math.max(1, Math.round((y1 - y0) * h))); };
+    band(0.38, 0.45, '#b7472a');
+    band(0.45, 0.6, '#ee8a2c');
+    band(0.6, 0.67, '#b7472a');
+    for (let x = 0; x < w; x += 4) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, 0, 1, h); }   // ribs through the stripe
+    t.needsUpdate = true;
+    return t;
+}
+
 // Goggle outline: superellipse rounded rectangle with a nose notch.
 const GW = 0.122, GH = 0.044, GN = 0.018;
 function goggleOutline(t, k = 1) {
@@ -208,10 +222,10 @@ export function buildHead(colors) {
     beanie.name = 'beanie';
     const knitMat = lam(0xffffff, { map: knitTex(C.beanie, 16) });
     knitMat.map.repeat.set(4, 2);
-    const cuffMat = lam(0xffffff, { map: knitTex(C.beanie, 16) });
+    const cuffMat = lam(0xffffff, { map: stripeKnitTex(C.beanie, 16) });
     cuffMat.map.repeat.set(5, 1);
-    // Body: lathe dome, then slouched back and down.
-    const bodyPts = [[0.137, 0.075], [0.148, 0.115], [0.148, 0.15], [0.136, 0.185], [0.112, 0.215], [0.075, 0.235], [0.0, 0.245]]
+    // Body: tall ribbed dome, only a little slouch.
+    const bodyPts = [[0.137, 0.075], [0.147, 0.115], [0.149, 0.155], [0.142, 0.195], [0.122, 0.232], [0.085, 0.256], [0.0, 0.266]]
         .map(([r, y]) => new THREE.Vector2(r, y));
     const bodyGeo = new THREE.LatheGeometry(bodyPts, 18, -Math.PI / 2, Math.PI * 2);
     {
@@ -221,15 +235,15 @@ export function buildHead(colors) {
             const h = THREE.MathUtils.clamp((y - 0.09) / 0.15, 0, 1);
             const bulge = 1 + 0.08 * Math.sin(h * Math.PI) * (x < 0 ? 1.5 : 0.6);
             x *= bulge; z *= bulge * 0.94;
-            x -= 0.1 * h * h;                     // slouch toward the back
-            y -= 0.03 * h * h * h;                  // and droop
+            x -= 0.045 * h * h;                   // a little slouch toward the back
+            y -= 0.015 * h * h * h;
             p.setXYZ(i, x, y, z);
         }
         bodyGeo.computeVertexNormals();
     }
     beanie.add(new THREE.Mesh(bodyGeo, knitMat));
-    // Fold-up cuff: a fat rounded ring.
-    const cuffPts = [[0.131, 0.028], [0.143, 0.03], [0.152, 0.045], [0.154, 0.07], [0.151, 0.095], [0.141, 0.105], [0.13, 0.1]]
+    // Snug brim band with the stripe, barely thicker than the crown.
+    const cuffPts = [[0.133, 0.03], [0.143, 0.032], [0.148, 0.045], [0.149, 0.075], [0.148, 0.1], [0.142, 0.108], [0.136, 0.104]]
         .map(([r, y]) => new THREE.Vector2(r, y));
     const cuffGeo = new THREE.LatheGeometry(cuffPts, 24, -Math.PI / 2, Math.PI * 2);
     cuffGeo.scale(1, 1, 0.94);
