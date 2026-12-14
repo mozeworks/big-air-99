@@ -1,0 +1,369 @@
+// Chunky cartoon head for the rider: big skull with a square stubbly jaw,
+// nose, ears, smirk, shaggy grunge hair, a slouchy knit beanie with a fold-up
+// cuff and tag, big 2000s goggles with a fat frame and a printed strap, and a
+// thick neck with a fleece gaiter.
+//
+// buildHead(colors) -> { head, beanie, goggles, neck }
+//   head    Group, origin = head centre, face toward +x, up +y. Contains hair,
+//           and beanie + goggles as children.
+//   beanie  Object3D child of head (self-contained crash gear).
+//   goggles Object3D child of head (self-contained crash gear, strap included).
+//   neck    Group, limb space: y=0 inside the collar, y=1 at the head centre,
+//           real metre widths in x/z. Place with placeLimb(neck, collar, headCentre).
+import * as THREE from 'three';
+
+const R = 0.13;                      // base skull radius (cartoon big)
+
+// Unit-sphere direction -> point on the deformed skull surface.
+function skull(nx, ny, nz, s = 1, out = new THREE.Vector3()) {
+    let x = nx * R * 0.98, y = ny * R * 1.08, z = nz * R * 0.9;
+    if (nx < 0 && ny > -0.3) x *= 1.06;                       // rounder back of the cranium
+    if (ny < 0) {
+        const t = -ny;
+        y *= 1.14;                                             // long heroic jaw
+        z *= 1 - 0.18 * t * t;                                 // jaw narrows to a square chin
+        if (nx > 0) x += 0.022 * t * nx;                       // jaw / chin pushed forward
+        else x *= 1 - 0.45 * t * t;                            // back of the head tucks into the neck
+        if (nx > 0.3 && t > 0.6) y -= 0.01 * (t - 0.6) * nx;   // a bit more chin
+    }
+    return out.set(x * s, y * s, z * s);
+}
+
+function deformSphere(geo, s) {
+    const p = geo.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).normalize();
+        skull(v.x, v.y, v.z, s, v);
+        p.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+}
+
+const hex = c => new THREE.Color(c);
+const lerpC = (a, b, t) => a.clone().lerp(b, t);
+
+function canvasTex(w, h, draw, repeatX = 1, repeatY = 1) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeatX, repeatY);
+    return t;
+}
+
+// Knit rib texture: vertical ribs in the beanie colour.
+function knitTex(color, ribs) {
+    const base = hex(color);
+    const lite = lerpC(base, hex(0xffffff), 0.07).getStyle();
+    const dark = lerpC(base, hex(0x000000), 0.35).getStyle();
+    return canvasTex(ribs * 4, 16, (g, w, h) => {
+        g.fillStyle = base.getStyle(); g.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 4) {
+            g.fillStyle = dark; g.fillRect(x, 0, 1, h);
+            g.fillStyle = lite; g.fillRect(x + 2, 0, 1, h);
+            for (let y = 0; y < h; y += 4) { g.fillStyle = dark; g.fillRect(x + 1, y, 2, 1); }  // stitch rows
+        }
+    });
+}
+
+// Goggle outline: superellipse rounded rectangle with a nose notch.
+const GW = 0.122, GH = 0.044, GN = 0.018;
+function goggleOutline(t, k = 1) {
+    const c = Math.cos(t), s = Math.sin(t);
+    const x = GW * Math.sign(c) * Math.pow(Math.abs(c), 0.5);
+    let y = GH * Math.sign(s) * Math.pow(Math.abs(s), 0.5);
+    if (y < 0) y += GN * Math.exp(-((x / 0.032) ** 2));       // nose notch
+    return [x * k, y * k];
+}
+
+export function buildHead(colors) {
+    const C = colors;
+    const lam = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
+
+    // ------------------------------------------------------------- head
+    const head = new THREE.Group();
+    head.name = 'head';
+
+    // Skull with vertex-coloured stubble on the jaw and warm cheeks.
+    const skullGeo = deformSphere(new THREE.SphereGeometry(1, 20, 14), 1);
+    {
+        const p = skullGeo.attributes.position, n = new THREE.Vector3();
+        const skin = hex(C.skin), stub = lerpC(skin, hex(C.hairDark), 0.32), rosy = lerpC(skin, hex(0xd9776a), 0.25);
+        const col = new Float32Array(p.count * 3), tmp = new THREE.Color();
+        for (let i = 0; i < p.count; i++) {
+            n.fromBufferAttribute(p, i).normalize();
+            tmp.copy(skin);
+            const jaw = THREE.MathUtils.smoothstep(-n.y, 0.32, 0.5) * THREE.MathUtils.smoothstep(n.x, -0.45, -0.1);
+            const cheek = Math.max(0, 1 - ((n.y + 0.2) / 0.15) ** 2) * THREE.MathUtils.smoothstep(n.x, 0.4, 0.7) * THREE.MathUtils.smoothstep(Math.abs(n.z), 0.25, 0.45);
+            tmp.lerp(rosy, cheek * 0.8 * (1 - jaw));
+            tmp.lerp(stub, jaw);
+            col.set([tmp.r, tmp.g, tmp.b], i * 3);
+        }
+        skullGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const skinMat = lam(C.skin);
+    head.add(new THREE.Mesh(skullGeo, lam(0xffffff, { vertexColors: true })));
+
+    const at = (x, y, z, inset = 0) => {
+        const d = new THREE.Vector3(x, y, z).normalize();
+        const p = skull(d.x, d.y, d.z);
+        return p.addScaledVector(d, -inset);
+    };
+
+    // Nose: a chunky rounded wedge sitting under the goggle notch.
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 7), skinMat);
+    nose.scale.set(1.0, 1.1, 0.8);
+    nose.position.copy(at(1, -0.33, 0, 0.012));
+    head.add(nose);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.019, 8, 6), skinMat);
+    tip.position.copy(nose.position).add(new THREE.Vector3(0.017, -0.012, 0));
+    head.add(tip);
+
+    // Mouth: a lopsided smirk line with a fuller lower lip.
+    const lipMat = lam(0x4a2018);
+    const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.004, 0.042, 2, 6), lipMat);
+    mouth.scale.set(0.5, 1, 0.6);
+    mouth.position.copy(at(1, -0.6, 0.025, 0.004));
+    mouth.rotation.set(Math.PI / 2 + 0.12, 0, -0.5);
+    head.add(mouth);
+    const lowLip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 5), lam(lerpC(hex(C.skin), hex(0xb05a4a), 0.45)));
+    lowLip.scale.set(0.35, 0.35, 1);
+    lowLip.position.copy(at(1, -0.69, 0.015, 0.006));
+    head.add(lowLip);
+    // Chin bump.
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 6), lam(lerpC(hex(C.skin), hex(C.hairDark), 0.3)));
+    chin.scale.set(0.7, 0.6, 1.1);
+    chin.position.copy(at(1, -1.05, 0, 0.022));
+    head.add(chin);
+
+    // Ears.
+    const earGeo = new THREE.SphereGeometry(0.04, 8, 6);
+    for (const sz of [-1, 1]) {
+        const ear = new THREE.Mesh(earGeo, skinMat);
+        ear.scale.set(0.62, 1, 0.38);
+        ear.position.copy(at(-0.05, -0.32, sz, 0.006));
+        ear.rotation.y = sz * 0.25;
+        head.add(ear);
+    }
+
+    // ------------------------------------------------------------- hair
+    const hair = new THREE.Group();
+    hair.name = 'hair';
+    const hairMats = [lam(C.hair), lam(C.hairDark)];
+    // Cap of hair under the beanie (shows when the beanie flies off), which
+    // also comes down as a shaggy shell over the back of the skull to the nape.
+    {
+        const g = new THREE.SphereGeometry(1, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.72);
+        const p = g.attributes.position, v = new THREE.Vector3();
+        for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).normalize();
+            // Front of the shell below the beanie line tucks inside the skull.
+            const front = THREE.MathUtils.smoothstep(v.x, -0.35, 0.05) * THREE.MathUtils.smoothstep(-v.y, -0.3, -0.15);
+            const s = 1.06 - 0.16 * front + 0.03 * Math.sin(i * 2.3);   // a bit lumpy
+            skull(v.x, v.y, v.z, s, v);
+            p.setXYZ(i, v.x, v.y, v.z);
+        }
+        g.computeVertexNormals();
+        hair.add(new THREE.Mesh(g, hairMats[1]));
+    }
+    // A lock: a flat, tapered chunk curling outward at the tip. Root at y=0.
+    const lockGeo = (len, w) => {
+        const g = new THREE.CylinderGeometry(w * 0.5, w * 0.12, len, 5, 2).translate(0, -len / 2, 0);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const t = -p.getY(i) / len;
+            p.setX(i, p.getX(i) * 0.5 + 0.03 * t * t);         // flat + curl out
+        }
+        g.computeVertexNormals();
+        return g;
+    };
+    // [angle (0 face, PI back), length, width, flare, splay, rootY, radius]
+    const locks = [
+        // back curtain, outer layer: uneven, piecey, flicking out at the ends
+        [1.95, 0.08, 0.06, 0.3, 0.15], [2.2, 0.12, 0.07, 0.22, -0.08], [2.45, 0.1, 0.07, 0.28, 0.1],
+        [2.7, 0.15, 0.075, 0.18, -0.1], [2.95, 0.12, 0.075, 0.25, 0.08], [3.2, 0.16, 0.08, 0.16, -0.04],
+        [3.45, 0.11, 0.075, 0.27, 0.12], [3.7, 0.14, 0.075, 0.2, -0.1], [3.95, 0.1, 0.07, 0.28, 0.1],
+        [4.2, 0.12, 0.065, 0.22, -0.12], [4.42, 0.08, 0.06, 0.3, 0.1],
+        // inner layer for volume
+        [2.55, 0.12, 0.08, 0.06, 0.03, 0.03, 0.1], [3.05, 0.14, 0.085, 0.05, -0.03, 0.03, 0.1],
+        [3.55, 0.12, 0.08, 0.06, 0.04, 0.03, 0.1],
+        // sideburn chunks over the front of the ears
+        [1.68, 0.06, 0.05, 0.12, 0.12, 0.035, 0.11], [4.6, 0.06, 0.05, 0.12, -0.12, 0.035, 0.11],
+    ];
+    locks.forEach(([a, l, w, flare, splay, y0 = 0.04, r = 0.118], i) => {
+        const lock = new THREE.Mesh(lockGeo(l + 0.04, w), hairMats[i % 3 === 1 ? 1 : 0]);
+        lock.position.set(Math.cos(a) * r, y0, Math.sin(a) * r * 0.95);
+        lock.rotation.y = -a;
+        lock.rotateZ(flare);
+        lock.rotateX(splay);
+        hair.add(lock);
+    });
+    head.add(hair);
+
+    // ------------------------------------------------------------- beanie
+    const beanie = new THREE.Group();
+    beanie.name = 'beanie';
+    const knitMat = lam(0xffffff, { map: knitTex(C.beanie, 16) });
+    knitMat.map.repeat.set(4, 2);
+    const cuffMat = lam(0xffffff, { map: knitTex(C.beanie, 16) });
+    cuffMat.map.repeat.set(5, 1);
+    // Body: lathe dome, then slouched back and down.
+    const bodyPts = [[0.137, 0.075], [0.148, 0.115], [0.148, 0.15], [0.136, 0.185], [0.112, 0.215], [0.075, 0.235], [0.0, 0.245]]
+        .map(([r, y]) => new THREE.Vector2(r, y));
+    const bodyGeo = new THREE.LatheGeometry(bodyPts, 18, -Math.PI / 2, Math.PI * 2);
+    {
+        const p = bodyGeo.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+            const h = THREE.MathUtils.clamp((y - 0.09) / 0.15, 0, 1);
+            const bulge = 1 + 0.08 * Math.sin(h * Math.PI) * (x < 0 ? 1.5 : 0.6);
+            x *= bulge; z *= bulge * 0.94;
+            x -= 0.1 * h * h;                     // slouch toward the back
+            y -= 0.03 * h * h * h;                  // and droop
+            p.setXYZ(i, x, y, z);
+        }
+        bodyGeo.computeVertexNormals();
+    }
+    beanie.add(new THREE.Mesh(bodyGeo, knitMat));
+    // Fold-up cuff: a fat rounded ring.
+    const cuffPts = [[0.131, 0.028], [0.143, 0.03], [0.152, 0.045], [0.154, 0.07], [0.151, 0.095], [0.141, 0.105], [0.13, 0.1]]
+        .map(([r, y]) => new THREE.Vector2(r, y));
+    const cuffGeo = new THREE.LatheGeometry(cuffPts, 24, -Math.PI / 2, Math.PI * 2);
+    cuffGeo.scale(1, 1, 0.94);
+    cuffGeo.computeVertexNormals();
+    beanie.add(new THREE.Mesh(cuffGeo, cuffMat));
+    // Woven tag on the cuff, front-left side (-z).
+    const tagTex = canvasTex(64, 32, (g, w, h) => {
+        g.fillStyle = hex(C.jacket).getStyle(); g.fillRect(0, 0, w, h);
+        g.fillStyle = '#fff'; g.fillRect(3, 3, w - 6, h - 6);
+        g.fillStyle = hex(C.jacket).getStyle(); g.fillRect(6, 6, w - 12, h - 12);
+        g.fillStyle = '#fff'; g.font = 'bold 15px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText('BA99', w / 2, h / 2 + 1);
+    });
+    const jm = lam(C.jacket);
+    const tag = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.026, 0.006), [jm, jm, jm, jm, lam(0xffffff, { map: tagTex }), jm]);
+    {
+        const a = -0.75;                            // angle round from the face toward -z
+        tag.position.set(Math.cos(a) * 0.155, 0.068, Math.sin(a) * 0.155 * 0.94);
+        tag.rotation.y = Math.PI / 2 - a;           // local +z (printed face) points outward
+    }
+    beanie.add(tag);
+    beanie.position.set(-0.004, 0.008, 0);
+    beanie.rotation.z = 0.16;                       // tipped back: cuff high on the brow, low at the nape
+    head.add(beanie);
+
+    // ------------------------------------------------------------- goggles
+    const goggles = new THREE.Group();
+    goggles.name = 'goggles';
+    const GR = 0.152, GY = 0.012;                   // wrap radius round the head, centre height
+    const bend = (sx, sy, r, out = new THREE.Vector3()) => {
+        const a = sx / GR;
+        return out.set(Math.cos(a) * r, GY + sy, Math.sin(a) * r);
+    };
+    // Frame: a fat tube round the lens outline.
+    const N = 40, framePts = [];
+    for (let i = 0; i < N; i++) {
+        const [x, y] = goggleOutline((i / N) * Math.PI * 2);
+        framePts.push(bend(x, y, GR));
+    }
+    const frameCurve = new THREE.CatmullRomCurve3(framePts, true, 'centripetal');
+    const frameMat = lam(0x1d1f24);
+    goggles.add(new THREE.Mesh(new THREE.TubeGeometry(frameCurve, 48, 0.0135, 6, true), frameMat));
+    // Foam backing: a second, softer tube behind the frame.
+    const foamPts = framePts.map(p => new THREE.Vector3(p.x * 0.93, p.y, p.z * 0.93));
+    goggles.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(foamPts, true, 'centripetal'), 36, 0.013, 4, true), lam(0x3a3d44)));
+    // Lens: radial rings over the outline, bent onto the wrap, with a gradient
+    // + highlight texture for the mirrored tint.
+    {
+        const K = 4, pos = [], uv = [], idx = [];
+        pos.push(...bend(0, 0, GR + 0.004).toArray()); uv.push(0.5, 0.5);
+        for (let k = 1; k <= K; k++) {
+            const s = k / K;
+            for (let i = 0; i < N; i++) {
+                const [x, y] = goggleOutline((i / N) * Math.PI * 2, s * 1.0);
+                const bulge = 0.004 * (1 - s * s);          // lens domes out a touch
+                pos.push(...bend(x, y, GR + bulge).toArray());
+                uv.push(0.5 + x / (2 * GW), 0.5 + y / (2 * GH));
+            }
+        }
+        for (let i = 0; i < N; i++) idx.push(0, 1 + ((i + 1) % N), 1 + i);
+        for (let k = 1; k < K; k++) {
+            const a0 = 1 + (k - 1) * N, b0 = 1 + k * N;
+            for (let i = 0; i < N; i++) {
+                const i1 = (i + 1) % N;
+                idx.push(a0 + i, a0 + i1, b0 + i1, a0 + i, b0 + i1, b0 + i);
+            }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(idx);
+        g.computeVertexNormals();
+        const gc = hex(C.goggle);
+        const lensTex = canvasTex(128, 64, (ctx, w, h) => {
+            const gr = ctx.createLinearGradient(0, 0, 0, h);
+            gr.addColorStop(0, lerpC(gc, hex(0xff5a00), 0.55).getStyle());
+            gr.addColorStop(0.45, gc.getStyle());
+            gr.addColorStop(1, lerpC(gc, hex(0xfff8c0), 0.5).getStyle());
+            ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+            ctx.globalAlpha = 0.7; ctx.fillStyle = '#fffbe6';
+            ctx.beginPath(); ctx.moveTo(w * 0.18, 0); ctx.lineTo(w * 0.32, 0); ctx.lineTo(w * 0.17, h); ctx.lineTo(w * 0.03, h); ctx.fill();
+            ctx.globalAlpha = 0.45;
+            ctx.beginPath(); ctx.moveTo(w * 0.38, 0); ctx.lineTo(w * 0.43, 0); ctx.lineTo(w * 0.28, h); ctx.lineTo(w * 0.23, h); ctx.fill();
+            ctx.globalAlpha = 0.35;
+            ctx.beginPath(); ctx.moveTo(w * 0.74, 0); ctx.lineTo(w * 0.8, 0); ctx.lineTo(w * 0.68, h); ctx.lineTo(w * 0.62, h); ctx.fill();
+        });
+        lensTex.wrapS = lensTex.wrapT = THREE.ClampToEdgeWrapping;
+        const lens = new THREE.Mesh(g, lam(0xffffff, { map: lensTex, emissive: lerpC(gc, hex(0x000000), 0.78) }));
+        goggles.add(lens);
+    }
+    // Strap: wide printed band round the back of the beanie, ending at the frame.
+    const strapTex = canvasTex(512, 32, (g, w, h) => {
+        g.fillStyle = '#141519'; g.fillRect(0, 0, w, h);
+        g.fillStyle = hex(C.goggle).getStyle(); g.fillRect(0, 2, w, 3); g.fillRect(0, h - 5, w, 3);
+        g.fillStyle = '#f4f4f4'; g.font = 'bold italic 17px Arial, sans-serif'; g.textBaseline = 'middle';
+        for (let x = 6; x < w; x += 128) g.fillText('BIG AIR', x, h / 2 + 1);
+    });
+    const SA = 0.86;                                // half-angle of the gap at the front
+    const strapGeo = new THREE.CylinderGeometry(GR + 0.002, GR + 0.002, 0.038, 28, 1, true, Math.PI / 2 + SA, Math.PI * 2 - 2 * SA);
+    strapGeo.scale(1, 1, 0.95);
+    const strap = new THREE.Mesh(strapGeo, lam(0xffffff, { map: strapTex, side: THREE.DoubleSide }));
+    strap.position.y = GY + 0.006;
+    goggles.add(strap);
+    // Hinge clips where the strap meets the frame.
+    const clipGeo = new THREE.BoxGeometry(0.026, 0.05, 0.016);
+    for (const s of [-1, 1]) {
+        const clip = new THREE.Mesh(clipGeo, lam(0x2c2f36));
+        const a = s * (GW / GR + 0.01);
+        clip.position.set(Math.cos(a) * (GR + 0.003), GY + 0.004, Math.sin(a) * (GR + 0.003));
+        clip.rotation.y = -a;
+        goggles.add(clip);
+    }
+    head.add(goggles);
+
+    // ------------------------------------------------------------- neck
+    // Limb space: y 0..1 (collar to head centre). Real widths in x/z.
+    const neck = new THREE.Group();
+    neck.name = 'neck';
+    const neckSkin = new THREE.LatheGeometry([[0.062, 0.3], [0.06, 0.6], [0.056, 0.8], [0.04, 0.9], [0.0, 0.92]].map(([r, y]) => new THREE.Vector2(r, y)), 10);
+    neck.add(new THREE.Mesh(neckSkin, skinMat));
+    // Gaiter: fleece tube with a rolled top and a jacket-colour piping band.
+    const gp = [[0.0, 0.0], [0.088, 0.0], [0.094, 0.08], [0.09, 0.16], [0.092, 0.22], [0.092, 0.24], [0.098, 0.28], [0.098, 0.3], [0.093, 0.36], [0.074, 0.4], [0.062, 0.4]];
+    const gaiterGeo = new THREE.LatheGeometry(gp.map(([r, y]) => new THREE.Vector2(r, y)), 14);
+    {
+        const p = gaiterGeo.attributes.position, col = new Float32Array(p.count * 3);
+        const base = hex(C.panel), pipe = hex(C.jacket), roll = lerpC(hex(C.panel), hex(0x000000), 0.15);
+        for (let i = 0; i < p.count; i++) {
+            const y = p.getY(i);
+            const c = (y > 0.23 && y < 0.29) ? pipe : y >= 0.29 ? roll : base;
+            col.set([c.r, c.g, c.b], i * 3);
+        }
+        gaiterGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    neck.add(new THREE.Mesh(gaiterGeo, lam(0xffffff, { vertexColors: true })));
+
+    return { head, beanie, goggles, neck };
+}

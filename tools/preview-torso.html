@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Preview: torso / jacket</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c9ccd1; overflow: hidden; font: 12px sans-serif; }
+  #info { position: absolute; left: 8px; top: 8px; color: #222; background: #fff8; padding: 4px 6px; }
+</style>
+</head>
+<body>
+<div id="info">left: new torso | right: old jacketTube torso. Keys: 1 front, 2 side, 3 back, 4 top, space = pause orbit, b = toggle bend</div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { buildTorso } from '../src/riderparts/torso.js';
+
+const COLORS = {
+    jacket: 0xe8532b, panel: 0x8a8f99, pants: 0x17181c, glove: 0x111111,
+    skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x141414, goggle: 0xf2e019, boot: 0x2b2d33,
+};
+const SPINE = 0.52;
+const soft = c => new THREE.MeshLambertMaterial({ color: c });
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc9ccd1);
+scene.add(new THREE.HemisphereLight(0xeef4ff, 0x9aa3ad, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(3, 6, 2);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(4, 32), soft(0xf4f6fa));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 50);
+
+function placeLimb(mesh, a, b) {
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = d.length();
+    mesh.position.copy(a);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(len || 1));
+    mesh.scale.set(1, len, 1);
+}
+function limbMesh(r1, r2, color, sides = 10) {
+    return new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, 1, sides).translate(0, 0.5, 0), soft(color));
+}
+function jacketTube(h, bx, bz, tx, tz, color, y0 = 0) {
+    const g = new THREE.CylinderGeometry(1, 1, h, 12, 2);
+    const a = g.attributes.position;
+    for (let i = 0; i < a.count; i++) {
+        const t = (a.getY(i) + h / 2) / h;
+        a.setX(i, a.getX(i) * (bx + (tx - bx) * t));
+        a.setZ(i, a.getZ(i) * (bz + (tz - bz) * t));
+        a.setY(i, a.getY(i) + h / 2 + y0);
+    }
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, soft(color));
+}
+
+// A whole rider-ish figure: torso parts + placeholder limbs/head so the
+// proportions can be judged. `parts` = { chest, belly, pelvis } Object3Ds.
+function figure(parts, oldStyle) {
+    const fig = new THREE.Group();
+    const hip = new THREE.Vector3(0, 0.8, 0);
+    const torso = new THREE.Group(), waist = new THREE.Group(), pelvisG = new THREE.Group();
+    for (const g of [torso, waist, pelvisG]) g.position.copy(hip);
+    torso.add(parts.chest); waist.add(parts.belly); pelvisG.add(parts.pelvis);
+    fig.add(torso, waist, pelvisG);
+    const r = oldStyle ? 1 : 1.6;
+    const legs = [], arms = [];
+    for (const s of [-1, 1]) {
+        const th = limbMesh(0.125 * r * 0.8, 0.095 * r, COLORS.pants, 10), sh = limbMesh(0.14 * r * 0.8, 0.125 * r * 0.8, COLORS.pants, 10);
+        const up = limbMesh(0.055 * r, 0.058 * r, COLORS.jacket), fo = limbMesh(0.048 * r, 0.052 * r, COLORS.jacket);
+        fig.add(th, sh, up, fo);
+        legs.push([th, sh, s]); arms.push([up, fo, s]);
+    }
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(oldStyle ? 0.115 : 0.135, 1), soft(COLORS.skin));
+    const beanie = new THREE.Mesh(new THREE.SphereGeometry(oldStyle ? 0.125 : 0.145, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), soft(COLORS.beanie));
+    head.add(beanie);
+    const neck = limbMesh(0.05, 0.062, COLORS.skin, 7);
+    fig.add(head, neck);
+    const v = () => new THREE.Vector3();
+    const tmp = v(), a = v(), b = v(), c = v();
+    fig.userData.update = (bend, twist) => {
+        const tq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, twist, -bend));
+        torso.quaternion.copy(tq);
+        waist.quaternion.identity().slerp(tq, 0.7);
+        pelvisG.quaternion.identity().slerp(tq, 0.4);
+        for (const [th, sh, s] of legs) {
+            a.set(0, -0.02, s * 0.11).applyQuaternion(pelvisG.quaternion).add(hip);
+            b.set(0.2, 0.42, s * 0.2);
+            c.set(0.02, 0.1, s * 0.25);
+            placeLimb(th, a, b); placeLimb(sh, b, c);
+        }
+        for (const [up, fo, s] of arms) {
+            a.set(0, SPINE - 0.06, s * 0.2).applyQuaternion(tq).add(hip);
+            b.copy(a).add(tmp.set(0.05, -0.26, s * 0.16));
+            c.copy(b).add(tmp.set(0.22, -0.12, s * 0.12));
+            placeLimb(up, a, b); placeLimb(fo, b, c);
+        }
+        a.set(0, SPINE + 0.04, 0).applyQuaternion(tq).add(hip);
+        head.position.copy(a).add(tmp.set(0, 0.13, 0).applyQuaternion(tq));
+        placeLimb(neck, b.set(0, SPINE - 0.03, 0).applyQuaternion(tq).add(hip), head.position);
+    };
+    return fig;
+}
+
+const parts = buildTorso(COLORS);
+let tris = 0;
+for (const k in parts) parts[k].traverse(m => {
+    if (!m.isMesh) return;
+    const g = m.geometry;
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+});
+document.getElementById('info').textContent += ` | new torso tris: ${tris}`;
+window.__tris = tris;
+
+const newFig = figure(parts, false);
+newFig.position.z = -0.6;
+scene.add(newFig);
+
+const old = {
+    chest: new THREE.Group(), belly: new THREE.Group(), pelvis: new THREE.Group(),
+};
+old.chest.add(jacketTube(SPINE * 0.62, 0.12, 0.165, 0.125, 0.2, COLORS.jacket, SPINE * 0.3),
+    jacketTube(0.17, 0.127, 0.198, 0.128, 0.203, COLORS.panel, SPINE * 0.56),
+    jacketTube(0.07, 0.1, 0.12, 0.075, 0.085, COLORS.jacket, SPINE - 0.03));
+old.belly.add(jacketTube(SPINE * 0.42, 0.14, 0.2, 0.12, 0.17, COLORS.jacket, 0.02));
+old.pelvis.add(jacketTube(0.17, 0.125, 0.19, 0.12, 0.18, COLORS.pants, -0.1));
+const oldFig = figure(old, true);
+oldFig.position.z = 0.6;
+scene.add(oldFig);
+
+let orbit = true, bendOn = true, ang = 0.6, elev = 0.25;
+addEventListener('keydown', e => {
+    if (e.key === ' ') orbit = !orbit;
+    if (e.key === 'b') bendOn = !bendOn;
+    if (e.key === '1') { ang = 0; orbit = false; elev = 0.1; }
+    if (e.key === '2') { ang = -Math.PI / 2; orbit = false; elev = 0.1; }
+    if (e.key === '3') { ang = Math.PI; orbit = false; elev = 0.1; }
+    if (e.key === '4') { ang = 0.3; orbit = false; elev = 1.2; }
+});
+window.__view = (a, e, o = false) => { ang = a; elev = e; orbit = o; };
+window.__bend = (on) => { bendOn = on; };
+addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+});
+const clock = new THREE.Clock();
+let t = 0;
+renderer.setAnimationLoop(() => {
+    const dt = clock.getDelta();
+    t += dt;
+    if (orbit) ang += dt * 0.35;
+    const bend = bendOn ? 0.25 + 0.25 * Math.sin(t * 0.9) : 0;
+    const twist = bendOn ? 0.5 * Math.sin(t * 0.6) : 0;
+    newFig.userData.update(bend, twist);
+    oldFig.userData.update(bend, twist);
+    const d = 3.6;
+    camera.position.set(Math.cos(ang) * d * Math.cos(elev), 1.1 + Math.sin(elev) * d, Math.sin(ang) * d * Math.cos(elev));
+    camera.lookAt(0, 1.0, 0);
+    renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
