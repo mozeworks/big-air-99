@@ -26,8 +26,8 @@ const soft = c => new THREE.MeshLambertMaterial({ color: c });
 // later, head and hands last with a little overshoot. That overlap is what
 // keeps the rider from moving like one rigid block.
 const SPRINGS = {
-    hip: [4.6, 0.55], torso: [3.4, 0.5], twist: [2.8, 0.45], head: [2.6, 0.5],
-    lHand: [2.3, 0.42], rHand: [2.3, 0.42],
+    hip: [4.2, 0.5], torso: [3.0, 0.42], twist: [2.6, 0.4], head: [2.4, 0.42],
+    lHand: [1.9, 0.34], rHand: [2.0, 0.36],
 };
 
 // The board: one piece with a slight sidecut and round nose and tail that
@@ -564,22 +564,23 @@ export class Rider {
         // Carve angulation: sink the hips, fold at the waist against the lean,
         // and edge the board harder than the body leans.
         const ax = Math.abs(ux);
-        t.hip[1] -= Math.min(0.2, ax * 0.55);
-        t.hip[0] -= ux * 0.14;
-        t.torso[2] -= ux * 0.95;
-        t.boardRot[2] += ux * 0.35;
-        // Arms come out for balance in a carve: the leading arm reaches over
-        // the inside of the turn, the back arm drops toward the snow.
-        t.lHand[1] += ax * 0.35; t.lHand[0] -= ux * 0.45; t.lHand[2] -= ax * 0.15;
-        t.rHand[1] += ax * 0.1; t.rHand[0] -= ux * 0.4; t.rHand[2] += ax * 0.15;
+        t.hip[1] -= Math.min(0.24, ax * 0.8);
+        t.hip[0] -= ux * 0.2;
+        t.torso[2] -= ux * 1.35;
+        t.boardRot[2] += ux * 0.45;
+        // Arms come out for balance in a carve: the leading arm reaches out
+        // over the nose and the inside of the turn, the back arm drops
+        // toward the snow on the inside.
+        t.lHand[1] += ax * 0.2; t.lHand[0] -= ux * 0.5; t.lHand[2] -= ax * 0.25;
+        t.rHand[1] -= ax * 0.45; t.rHand[0] -= ux * 0.6; t.rHand[2] += ax * 0.1;
         // Never perfectly still while riding: chatter from the snow scales
         // with speed, arms drift, the head bobs a touch.
         const sp = Math.min(1, this._vel.length() / 18) * g;
         t.hip[1] += (Math.sin(time * 23.1) + Math.sin(time * 31.7 + 1.3)) * 0.008 * sp;
         t.torso[0] += Math.sin(time * 1.9) * 0.04 * g;
         t.head[2] += Math.sin(time * 2.3 + 0.7) * 0.05 * g;
-        t.lHand[0] += Math.sin(time * 1.3) * 0.07 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.06 * g;
-        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.07 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.06 * g;
+        t.lHand[0] += Math.sin(time * 1.3) * 0.09 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.07 * g;
+        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.09 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.07 * g;
         // Shoulders lead spins; wind up the other way while loading an ollie.
         const mir = this.goofy ? -1 : 1;
         const lead = THREE.MathUtils.clamp(m.spinVel * 0.12, -0.6, 0.6) * (1 - g);
@@ -592,7 +593,7 @@ export class Rider {
 
         // External pushes from the root's acceleration (inertia).
         const e = this._ext;
-        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 3.2; e.hip[2] = -acc.z * 1.6;
+        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 5.0; e.hip[2] = -acc.z * 1.6;
         e.torso[0] = -acc.z * 3.5; e.torso[1] = 0; e.torso[2] = acc.x * 3.5 - acc.y * 2.6;
         e.head[0] = -acc.z * 2.5; e.head[1] = 0; e.head[2] = acc.x * 2.0 - acc.y * 2.2;
         for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 1.2; e[h][1] = -acc.y * 1.4; e[h][2] = -acc.z * 1.2; }
