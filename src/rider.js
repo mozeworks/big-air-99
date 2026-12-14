@@ -19,8 +19,8 @@ const THIGH = 0.46, SHIN = 0.46, UPPER_ARM = 0.33, FOREARM = 0.32, SPINE = 0.52;
 const STANCE = 0.27;
 
 const COLORS = {
-    jacket: 0xe8532b, panel: 0x8a8f99, pants: 0x17181c, glove: 0x111111,
-    skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x141414, goggle: 0xf2e019, board: 0xf3f1ea,
+    jacket: 0xb8432b, panel: 0x8a8f99, stripe: 0xc9d6a6, stripeEdge: 0x15161a, pants: 0x5f6e3a, glove: 0x111111,
+    skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x3c4431, goggle: 0xf2e019, board: 0xf3f1ea,
     boardGraphic: 0x1c1c1c, binding: 0x222428, boot: 0x2b2d33,
 };
 

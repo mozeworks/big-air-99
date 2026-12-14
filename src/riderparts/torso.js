@@ -8,7 +8,7 @@
 //
 // The shells are lofted from rings of a rounded-box (superellipse) cross
 // section with separate front/back depth, so the chest pushes forward, the
-// seat pushes back and the shoulders are broad. Colour bands (yoke, piping,
+// seat pushes back and the shoulders are broad. Colour bands (yoke seam,
 // hem cuff, belt) are vertex colours on the same mesh, with doubled rings at
 // each boundary so the edges stay crisp.
 import * as THREE from 'three';
@@ -99,21 +99,18 @@ function stickOn(obj, rings, y, a, off) {
     return obj;
 }
 
-// Small original chest logo: a yellow disc with a black zig-zag peak.
+// Woven chest patch: off-white square with a sun disc (orange ring, yellow
+// middle), a thin stitched border.
 function logoTexture() {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
     const g = cv.getContext('2d');
-    g.fillStyle = '#141414';
-    g.beginPath(); g.arc(32, 32, 31, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#f2e019';
-    g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#141414';
-    g.beginPath();
-    g.moveTo(10, 44); g.lineTo(24, 20); g.lineTo(32, 34); g.lineTo(40, 16); g.lineTo(54, 44);
-    g.closePath(); g.fill();
-    g.fillStyle = '#f4f2ec';
-    g.beginPath(); g.moveTo(35, 25); g.lineTo(40, 16); g.lineTo(45, 25); g.closePath(); g.fill();
+    g.fillStyle = '#f1eee4'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = '#cfc9b8'; g.lineWidth = 2; g.strokeRect(3, 3, 58, 58);
+    g.fillStyle = '#e0602a';
+    g.beginPath(); g.arc(32, 32, 17, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f2c230';
+    g.beginPath(); g.arc(32, 32, 11, 0, Math.PI * 2); g.fill();
     const t = new THREE.CanvasTexture(cv);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -122,15 +119,14 @@ function logoTexture() {
 export function buildTorso(colors) {
     const vc = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
     const jacket = new THREE.Color(colors.jacket);
-    const panel = new THREE.Color(colors.panel);
-    const piping = new THREE.Color(0xf4f2ec);
-    const cuff = shade(colors.jacket, 0.72);
+    const seam = shade(colors.jacket, 0.8);
+    const cuff = shade(colors.jacket, 0.86);
     const pants = new THREE.Color(colors.pants);
     const belt = new THREE.Color(0x070708);
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x232427 });
+    const trimMat = new THREE.MeshLambertMaterial({ color: shade(colors.jacket, 0.55) });
+    const tackMat = new THREE.MeshLambertMaterial({ color: 0xf1eee4 });
     const jacketMat = new THREE.MeshLambertMaterial({ color: colors.jacket });
     const jacketDarkMat = new THREE.MeshLambertMaterial({ color: cuff });
-    const panelMat = new THREE.MeshLambertMaterial({ color: colors.panel });
 
     // ------------------------------------------------------------ chest
     const chest = new THREE.Group();
@@ -141,77 +137,89 @@ export function buildTorso(colors) {
         R(0.20, 0.17, 0.152, 0.21, jacket),
         R(0.27, 0.182, 0.157, 0.225, jacket),
         R(0.33, 0.19, 0.162, 0.24, jacket),
-        R(0.355, 0.192, 0.164, 0.246, jacket),
-        R(0.357, 0.193, 0.165, 0.247, piping),     // white piping under the yoke
-        R(0.372, 0.194, 0.166, 0.251, piping),
-        R(0.374, 0.194, 0.166, 0.252, panel),      // grey shoulder yoke
-        R(0.42, 0.188, 0.166, 0.265, panel),
-        R(0.46, 0.172, 0.16, 0.268, panel),
-        R(0.495, 0.145, 0.142, 0.245, panel),
-        R(0.525, 0.11, 0.115, 0.185, panel),
-        R(0.548, 0.075, 0.08, 0.105, panel),
+        R(0.385, 0.193, 0.165, 0.256, jacket),
+        R(0.387, 0.193, 0.165, 0.257, seam),       // yoke seam
+        R(0.395, 0.193, 0.165, 0.259, seam),
+        R(0.397, 0.193, 0.165, 0.26, jacket),
+        R(0.42, 0.188, 0.166, 0.265, jacket),
+        R(0.46, 0.172, 0.16, 0.268, jacket),
+        R(0.495, 0.145, 0.142, 0.245, jacket),
+        R(0.525, 0.11, 0.115, 0.185, jacket),
+        R(0.548, 0.075, 0.08, 0.105, jacket),
     ];
     chest.add(new THREE.Mesh(loft(chestRings, { capTop: 0.556 }), vc));
 
     // Puffy shoulder pads (the arms start at z = +-0.2, y = 0.46, inside these).
-    const puffGeo = new THREE.SphereGeometry(0.108, 14, 10);
+    const puffGeo = new THREE.SphereGeometry(0.104, 14, 10);
     for (const s of [-1, 1]) {
-        const puff = new THREE.Mesh(puffGeo, panelMat);
+        const puff = new THREE.Mesh(puffGeo, jacketMat);
         puff.position.set(-0.006, 0.452, s * 0.2);
         puff.scale.set(1.05, 0.82, 0.95);
         chest.add(puff);
     }
 
-    // Big rolled collar, higher at the back, with a stowed hood lump behind.
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.044, 9, 20), jacketMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.rotation.y = -0.28;       // back (-x) rides higher than the front
-    collar.position.set(-0.006, 0.548, 0);
-    collar.scale.set(1.12, 1.25, 1);  // (after rotation: x depth, z width)
+    // Tall funnel collar, zipped right up: a flared open tube, thick rim,
+    // darker lining inside, a touch taller at the back.
+    const collarGeo = new THREE.CylinderGeometry(0.104, 0.112, 0.12, 22, 2, true);
+    {
+        const p = collarGeo.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i), y = p.getY(i);
+            if (y > 0) p.setY(i, y + (x < 0 ? -x * 0.22 : -x * 0.08));   // higher at the back
+        }
+        collarGeo.scale(1, 1, 1.12);
+        collarGeo.computeVertexNormals();
+    }
+    const collar = new THREE.Mesh(collarGeo, jacketMat);
+    collar.position.set(-0.008, 0.575, 0);
     chest.add(collar);
-    const collarLining = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.078, 0.07, 14, 1, true), new THREE.MeshLambertMaterial({ color: panel, side: THREE.DoubleSide }));
-    collarLining.position.set(-0.006, 0.55, 0);
-    collarLining.rotation.z = 0.28;
-    chest.add(collarLining);
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 9), jacketMat);
-    hood.position.set(-0.135, 0.535, 0);
-    hood.scale.set(0.62, 0.6, 1.3);
-    hood.rotation.z = -0.35;
-    chest.add(hood);
+    const lining = new THREE.Mesh(collarGeo, new THREE.MeshLambertMaterial({ color: shade(colors.jacket, 0.5), side: THREE.BackSide }));
+    lining.position.copy(collar.position);
+    lining.scale.setScalar(0.97);
+    chest.add(lining);
+    const rimGeo = new THREE.TorusGeometry(0.106, 0.009, 6, 24);
+    rimGeo.rotateX(Math.PI / 2);
+    rimGeo.scale(1, 1, 1.12);
+    const rim = new THREE.Mesh(rimGeo, jacketMat);
+    rim.position.set(-0.008, 0.635, 0);
+    chest.add(rim);
     // Front zip: a dark track up the chest to the collar, with a pull tab.
     const zipPts = [];
     for (let y = 0.13; y <= 0.53; y += 0.04) zipPts.push(surface(chestRings, y, 0, 0.003));
-    zipPts.push(new THREE.Vector3(0.1, 0.565, 0));
-    chest.add(strip(zipPts, 0.009, trimMat));
-    const pull = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.04, 0.022), new THREE.MeshLambertMaterial({ color: 0xb8bcc4 }));
-    pull.position.copy(surface(chestRings, 0.47, 0, 0.012));
-    pull.rotation.z = -0.25;
+    zipPts.push(new THREE.Vector3(0.098, 0.56, 0), new THREE.Vector3(0.104, 0.632, 0));
+    chest.add(strip(zipPts, 0.006, trimMat));
+    // Pull tab and cord at the top of the collar.
+    const pull = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.016), trimMat);
+    pull.position.set(0.112, 0.6, 0);
+    pull.rotation.z = -0.15;
     chest.add(pull);
 
-    // Chest logo patch on his left breast, chest pocket zip on the right.
-    const logo = new THREE.Mesh(new THREE.CircleGeometry(0.042, 18), new THREE.MeshLambertMaterial({ map: logoTexture() }));
-    stickOn(logo, chestRings, 0.31, -0.62, 0.004);
+    // Square woven patch on his left chest, with a vertical zip pocket
+    // just inside it (toward the main zip), white bar-tacks at each end.
+    const logo = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.066), new THREE.MeshLambertMaterial({ map: logoTexture() }));
+    stickOn(logo, chestRings, 0.36, -0.62, 0.004);
     chest.add(logo);
-    const pocketZip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.01), trimMat);
-    stickOn(pocketZip, chestRings, 0.3, 0.58, 0.003);
-    pocketZip.rotateZ(-0.3);
-    chest.add(pocketZip);
-    // Grey side panels down the ribs, under the arms.
+    const pz = [];
+    for (let y = 0.25; y <= 0.43; y += 0.045) pz.push(surface(chestRings, y, -0.3, 0.003));
+    chest.add(strip(pz, 0.006, trimMat, 4));
+    for (const y of [0.245, 0.435]) {
+        const t = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.004, 0.004), tackMat);
+        stickOn(t, chestRings, y, -0.3, 0.005);
+        chest.add(t);
+    }
+    // Raglan-style seams from the collar out to each underarm.
     for (const s of [-1, 1]) {
         const pts = [];
-        for (let y = 0.15; y <= 0.375; y += 0.045) pts.push(surface(chestRings, y, s * Math.PI / 2, 0.002));
-        const side = strip(pts, 0.028, panelMat, 6);
-        chest.add(side);
+        for (let k = 0; k <= 5; k++) { const u = k / 5; pts.push(surface(chestRings, 0.52 - u * 0.2, s * (0.6 + u * 0.75), 0.002)); }
+        chest.add(strip(pts, 0.004, jacketDarkMat, 4));
     }
 
-    // Back: a stitched seam across the shoulder blades and a small grey tab
-    // under the hood.
-    const backSeam = [];
-    for (let a = -1.15; a <= 1.151; a += 0.23) backSeam.push(surface(chestRings, 0.25 - 0.02 * Math.cos(a * 2.6), Math.PI + a, 0.002));
-    chest.add(strip(backSeam, 0.007, jacketDarkMat, 4));
-    const tab = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.012), panelMat);
-    stickOn(tab, chestRings, 0.43, Math.PI, 0.004);
-    chest.add(tab);
+    // Back: two long princess seams running down from the yoke.
+    for (const s of [-1, 1]) {
+        const pts = [];
+        for (let y = 0.16; y <= 0.39; y += 0.046) pts.push(surface(chestRings, y, Math.PI + s * 0.78, 0.002));
+        chest.add(strip(pts, 0.004, jacketDarkMat, 4));
+    }
 
     // ------------------------------------------------------------ belly
     const belly = new THREE.Group();
@@ -233,23 +241,26 @@ export function buildTorso(colors) {
     // Zip carries on down to the hem.
     const zipLow = [];
     for (let y = -0.05; y <= 0.2; y += 0.05) zipLow.push(surface(bellyRings, y, 0, 0.003));
-    belly.add(strip(zipLow, 0.009, trimMat));
+    belly.add(strip(zipLow, 0.006, trimMat));
     // Slanted hand-warmer pocket flaps.
     for (const s of [-1, 1]) {
-        const flap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.016), jacketDarkMat);
-        stickOn(flap, bellyRings, 0.105, s * 0.72, 0.004);
-        flap.rotateZ(s * 0.35);
+        // Big slanted cargo flap over a hand pocket, bar-tacked corners.
+        const flap = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.06, 0.014), jacketMat);
+        stickOn(flap, bellyRings, 0.1, s * 0.75, 0.007);
+        flap.rotateZ(s * -0.32);
         belly.add(flap);
-        const snap = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 6), new THREE.MeshLambertMaterial({ color: 0xb8bcc4 }));
-        snap.rotation.x = Math.PI / 2;
-        const holder = new THREE.Object3D();
-        stickOn(holder, bellyRings, 0.105, s * 0.72, 0.014);
-        holder.add(snap);
-        belly.add(holder);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.006, 0.016), jacketDarkMat);
+        edge.position.set(0, -0.03, 0);
+        flap.add(edge);
+        for (const e of [-1, 1]) {
+            const t = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.014, 0.018), tackMat);
+            t.position.set(e * 0.07, 0.022, 0);
+            flap.add(t);
+        }
     }
     // Drawcord toggles hanging off the hem at the hips.
     for (const s of [-1, 1]) {
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.035, 6), trimMat);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.04, 6), tackMat);
         cord.position.copy(surface(bellyRings, -0.085, s * 1.1, 0.005));
         belly.add(cord);
     }
@@ -270,7 +281,7 @@ export function buildTorso(colors) {
     ];
     pelvis.add(new THREE.Mesh(loft(pelvisRings, { capBottom: -0.2, capTop: 0.08, wobble: 0.02 }), vc));
     // Back pockets on the seat, peeking out below the jacket.
-    const pocketMat = new THREE.MeshLambertMaterial({ color: shade(colors.pants, 1.6) });
+    const pocketMat = new THREE.MeshLambertMaterial({ color: shade(colors.pants, 0.85) });
     for (const s of [-1, 1]) {
         const pk = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.075, 0.012), pocketMat);
         stickOn(pk, pelvisRings, -0.1, Math.PI + s * 0.55, 0.002);
@@ -279,7 +290,7 @@ export function buildTorso(colors) {
     // Fly seam down the front.
     const fly = [];
     for (let y = 0.0; y >= -0.16; y -= 0.04) fly.push(surface(pelvisRings, y, 0.0, 0.002));
-    pelvis.add(strip(fly, 0.006, new THREE.MeshLambertMaterial({ color: shade(colors.pants, 2.2) }), 4));
+    pelvis.add(strip(fly, 0.006, new THREE.MeshLambertMaterial({ color: shade(colors.pants, 0.6) }), 4));
 
     return { chest, belly, pelvis };
 }

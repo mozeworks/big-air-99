@@ -124,24 +124,31 @@ function buildThigh(colors, side) {
         }
         return r;
     };
-    const pants = lin(colors.pants), seam = lin(0x2c2f37);
+    const pants = lin(colors.pants), seam = lin(colors.pants).multiplyScalar(0.55);
+    const panel = lin(colors.pants).lerp(lin(0xc9d6a6), 0.12);
+    const outA = side < 0 ? [Math.PI] : side > 0 ? [0] : [0, Math.PI];
     const shade = (t, a, d) => {
         let b = 1 + d * 9;                       // creases darker, puffs lighter
         b *= 0.92 + 0.08 * Math.sin(a + 0.6);    // a little panel variation
-        _c.copy(pants).multiplyScalar(Math.max(0.55, b));
-        // Outer side seam (both sides) and a knee panel seam line.
-        const s = Math.min(Math.abs(angDist(a, 0)), Math.abs(angDist(a, Math.PI)));
-        if (s < 0.09) _c.lerp(seam, 0.7);
-        if (Math.abs(t - 0.62) < 0.012 && Math.sin(a) < -0.2) _c.lerp(seam, 0.6);
+        // Reinforced panel low on the back of the thigh, its top edge a
+        // shallow V (back of the leg is a = +PI/2).
+        const back = Math.sin(a), edge = 0.6 + 0.06 * Math.abs(angDist(a, Math.PI / 2));
+        const inPanel = back > 0.15 && t > edge;
+        _c.copy(inPanel ? panel : pants).multiplyScalar(Math.max(0.55, b));
+        if (back > 0.15 && Math.abs(t - edge) < 0.012) _c.lerp(seam, 0.6);
+        // Full-length side zip down the outer seam.
+        const s = Math.min(...outA.map(o => Math.abs(angDist(a, o + 0.25 * Math.sign(Math.cos(o))))));
+        if (s < 0.05) _c.lerp(seam, 0.8);
         return _c.clone();
     };
-    const parts = [clothTube(radius, base, shade, 14, 14)];
+    const parts = [clothTube(radius, base, shade, 36, 14)];
 
-    const flap = lin(0x23252b), body = lin(0x1d1f24), stitch = lin(0x4a4e58), tab = lin(colors.jacket);
+    const body = lin(colors.pants).multiplyScalar(0.9), flap = lin(colors.pants).multiplyScalar(0.8),
+        stitch = lin(colors.pants).multiplyScalar(0.55), tab = lin(colors.pants).multiplyScalar(0.45);
     const R = y => base(y) + 0.004;
     for (const a0 of pocketAngles) {
         // Cargo pocket body (bellows pocket), mid-thigh, slightly forward.
-        const ap = a0;
+        const ap = a0 - 0.55 * Math.sign(Math.cos(a0));   // forward of the side zip
         parts.push(paint(patch(R, ap, 0.13, 0.3, 0.62, 0.008, 3, 3, 0.012), (x, y, z) => {
             const a = ang(x, z), u = angDist(a, ap) * R(y);
             _c.copy(body).lerp(stitch, Math.abs(u) > 0.06 ? 0.35 : 0);
@@ -157,7 +164,7 @@ function buildThigh(colors, side) {
 
 // ------------------------------------------------------------------ shin
 
-function buildShin(colors) {
+function buildShin(colors, side = 0) {
     // Knee end ~0.13, straight-ish, then flares into a big stacked cuff.
     const base = t => {
         const flare = Math.max(0, (t - 0.55) / 0.45);
@@ -179,21 +186,29 @@ function buildShin(colors) {
         r -= 0.01 * gauss(t - 0.08, 0.05) * Math.max(0, Math.sin(a));
         return r;
     };
-    const pants = lin(colors.pants), hem = lin(0x26282f), inner = lin(0x0b0b0d), seam = lin(0x2c2f37), strip = lin(0x55585f);
+    const pants = lin(colors.pants), hem = lin(colors.pants).multiplyScalar(0.78), inner = lin(0x0b0b0d),
+        seam = lin(colors.pants).multiplyScalar(0.55), band = lin(colors.stripe ?? 0xc9d6a6), bandEdge = lin(colors.pantStripeEdge ?? 0xa8432a);
+    const outA = side < 0 ? [Math.PI] : side > 0 ? [0] : [0, Math.PI];
     const shade = (t, a, d) => {
         let b = 1 + d * 10;
         b *= 0.92 + 0.08 * Math.sin(a + 0.6);
         _c.copy(pants).multiplyScalar(Math.max(0.5, b));
-        const s = Math.min(Math.abs(angDist(a, 0)), Math.abs(angDist(a, Math.PI)));
-        if (s < 0.09) _c.lerp(seam, 0.7);
-        if (t > 0.955) _c.copy(hem);
-        // Kick-patch (scuff guard) on the inner-back of the hem, both sides.
-        if (t > 0.86 && t < 0.955 && Math.abs(Math.cos(a)) > 0.75 && Math.sin(a) > 0) _c.lerp(strip, 0.5);
+        // Side vent: the zip carries on down the outside of the leg, opened
+        // up into a sage stripe edged in rust, curving a touch to the back.
+        for (const o of outA) {
+            const s = Math.abs(angDist(a, o + (0.25 - 0.2 * t) * Math.sign(Math.cos(o))));
+            if (t < 0.05) { if (s < 0.05) _c.lerp(seam, 0.8); }
+            else if (t < 0.97) {
+                if (s < 0.1) _c.copy(band).multiplyScalar(Math.max(0.75, b));
+                else if (s < 0.17) _c.copy(bandEdge).multiplyScalar(Math.max(0.75, b));
+            }
+        }
+        if (t > 0.965) _c.copy(hem);
         return _c.clone();
     };
     // Hem rides up a little at the front (over the toe) and drags at the heel.
     const hemY = (t, a) => t + (t > 0.8 ? (t - 0.8) / 0.2 * 0.06 * Math.sin(a) : 0);
-    const outer = clothTube(radius, base, shade, 14, 20, true, hemY);
+    const outer = clothTube(radius, base, shade, 56, 22, true, hemY);   // fine around, so the stripe stays crisp
     // Inside of the cuff: a slightly smaller dark tube, facing inward, so the
     // open hem never shows a see-through hole.
     const inR = (t) => base(t) - 0.012;
@@ -209,7 +224,19 @@ function buildShin(colors) {
         for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; }
         inside.computeVertexNormals();
     }
-    const g = merge([outer, paint(inside, inner)]);
+    // Drawcord toggles hanging off the top of the vent, just below the knee.
+    const cords = [];
+    const cord = lin(colors.pants).multiplyScalar(0.5);
+    for (const o of outA) {
+        const a = o + 0.25 * Math.sign(Math.cos(o)), r = base(0.1) + 0.01;
+        for (const k of [-1, 1]) {
+            const aa = a + k * 0.12;
+            const c = paint(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 5).translate(Math.sin(aa) * r, 0.14, Math.cos(aa) * r), cord);
+            c.computeVertexNormals();
+            cords.push(c);
+        }
+    }
+    const g = merge([outer, paint(inside, inner), ...cords]);
     return new THREE.Mesh(g, vmat(false));
 }
 
@@ -218,7 +245,7 @@ function buildShin(colors) {
 function buildKnee(colors) {
     const g = new THREE.SphereGeometry(0.138, 12, 8);
     g.scale(1.03, 1, 1);
-    const pants = lin(colors.pants), pad = lin(0x272a31), seam = lin(0x3a3e47);
+    const pants = lin(colors.pants), pad = lin(colors.pants).multiplyScalar(0.88), seam = lin(colors.pants).multiplyScalar(0.6);
     const out = paint(g, (x, y, z) => {
         // Articulated knee panel on the front (+x): slightly lighter, seam ring.
         const f = x / 0.142;
@@ -354,7 +381,7 @@ function buildBoot(colors, side) {
 export function buildLeg(colors, side = 0) {
     return {
         thigh: buildThigh(colors, side),
-        shin: buildShin(colors),
+        shin: buildShin(colors, side),
         knee: buildKnee(colors),
         boot: buildBoot(colors, side),
     };

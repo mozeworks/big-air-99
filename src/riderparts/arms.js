@@ -90,17 +90,22 @@ function puff(rings, y0, y1, base0, base1, bulge, c, edge, fold, n = 4) {
 export function buildArm(colors) {
     const jacket = colors.jacket, panel = colors.panel;
     const accent = colors.accent ?? colors.goggle;
-    const stitch = shade(jacket, 0.62), panelStitch = shade(panel, 0.65);
-    const cuffCol = mix(colors.pants, panel, 0.15);
+    const stitch = shade(jacket, 0.62);
+    const cuffCol = shade(jacket, 0.86);
+    const band = colors.stripe ?? 0xc9d6a6, bandEdge = colors.stripeEdge ?? 0x15161a;
     const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
     // ---------------- upper arm: shoulder (0) -> elbow (1)
-    // Three fat quilted puffs: orange shoulder, grey panel band, orange elbow.
+    // Roomy shell sleeve with a retro stripe round the upper arm:
+    // dark, pale sage, dark.
     let up = [];
-    puff(up, 0.00, 0.34, 0.095, 0.088, 0.014, jacket, stitch, 0.5);
-    puff(up, 0.34, 0.66, 0.088, 0.084, 0.012, panel, panelStitch, 0.7);
-    puff(up, 0.66, 1.00, 0.084, 0.080, 0.011, jacket, stitch, 0.8);
-    up[0].c = jacket; up[up.length - 1].c = jacket;
+    const R = u => 0.093 - 0.012 * u;
+    const ring = (y, c, fold) => up.push({ y, r: R(y), c, fold });
+    for (const y of [0.0, 0.12, 0.26, 0.4]) ring(y, jacket, 0.6);
+    const stripe = [[0.42, bandEdge], [0.475, band], [0.585, bandEdge], [0.64, jacket]];
+    let prev = jacket;
+    for (const [y, c] of stripe) { ring(y, prev, 0.3); ring(y, c, 0.3); prev = c; }
+    for (const y of [0.76, 0.88, 1.0]) ring(y, jacket, 0.8);
     up = cap(up, 0.0, 0.095, -0.2, jacket);   // dome buried in the shoulder
     up = cap(up, 1.0, 0.080, 0.12, jacket);   // rounds into the elbow ball
     const upper = new THREE.Mesh(sleeve(up, SEGS, 0.7), material);
@@ -121,12 +126,10 @@ export function buildArm(colors) {
         { y: 0.78, r: 0.080, c: jacket, fold: 0.2 },
         { y: 0.78, r: 0.080, c: cuffCol },            // seam into the cuff
     ];
-    // Elastic rib: alternating ridges, slightly flared, getting tighter.
-    for (let i = 0; i <= 6; i++) {
-        const y = 0.78 + i * 0.025;
-        fr.push({ y, r: (i % 2 ? 0.084 : 0.078) - i * 0.0015, c: i % 2 ? cuffCol : shade(cuffCol, 0.7) });
-    }
-    fr.push({ y: 0.96, r: 0.064, c: cuffCol }, { y: 1.0, r: 0.058, c: cuffCol });
+    // Velcro-tab cuff cinched in under the glove.
+    fr.push({ y: 0.84, r: 0.078, c: cuffCol }, { y: 0.84, r: 0.078, c: stitch },
+        { y: 0.855, r: 0.077, c: stitch }, { y: 0.855, r: 0.077, c: cuffCol },
+        { y: 0.93, r: 0.07, c: cuffCol }, { y: 0.97, r: 0.062, c: cuffCol }, { y: 1.0, r: 0.058, c: cuffCol });
     fr = cap(fr, 0.0, 0.080, -0.12, jacket);
     fr = cap(fr, 1.0, 0.058, 0.05, cuffCol, 2);
     const fore = new THREE.Mesh(sleeve(fr, SEGS, 2.1), material);
