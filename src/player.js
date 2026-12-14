@@ -9,6 +9,19 @@ const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
 const DRAG = 0.0036, DRAG_TUCK = 0.0024, DRAG_BRAKE = 0.007;
 const BOOST_ACC = 4;   // m/s² while boosting (the meter is run by main.js)
+
+// Hang time: off a big jump the rider travels the same arc, just slower
+// around the top. Spins, flips and grabs keep their full rate, so there's
+// more time for tricks, but the landing spot and speed are unchanged (the
+// kickers' sweet spots and speed limits still hold). Returns the rate the
+// arc is followed at: 1 normally, down to 1 - HANG right at the apex.
+const HANG = 0.5, HANG_VY = 4.5;
+export function hangRate(vy, height, big) {
+    if (!big) return 1;
+    const tall = Math.min(1, Math.max(0, (height - 2) / 3));      // only well off the snow
+    const u = vy / HANG_VY;
+    return 1 - HANG * tall * Math.exp(-u * u);
+}
 const TURN_RATE = 1.8;
 const GRIP = 8;
 // Ollie pop speed (m/s off the snow): a quick tap to a fully loaded pop.
@@ -327,6 +340,8 @@ export class Player {
         // Off the top of the quarter pipe wall, going up.
         const qp = this.inQP && this.normal.y < 0.6 && this.vel.y > 1;
         this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp };
+        // The big jumps hang (not the mini kicker, the quarter pipe or the tube).
+        this.bigAir = !qp && !!feature && ['kicker', 'stepdown', 'cliff'].includes(feature.id);
         this.qpAir = qp ? this.qpLipSnap() : null;
         if (popped) this.pos.y += 0.02;
         this.events.onTakeoff?.(this);
@@ -357,10 +372,11 @@ export class Player {
         this.airTime += h;
         // Let go of a loaded ollie in the air and it's gone, not saved for the landing.
         if (!input.jump) this.charge = 0;
-        v.y -= G * h;
+        const k = hangRate(v.y, this.heightAboveGround, this.bigAir), hk = h * k;
+        v.y -= G * hk;
         const sp = v.length();
-        v.multiplyScalar(1 - DRAG * sp * h);
-        this.pos.addScaledVector(v, h);
+        v.multiplyScalar(1 - DRAG * sp * hk);
+        this.pos.addScaledVector(v, hk);
         this.maxHeight = Math.max(this.maxHeight, this.heightAboveGround);
 
         // Spins: hold left/right.

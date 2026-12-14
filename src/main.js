@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SnowTrails } from './snowtrails.js';
 import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
-import { Player } from './player.js';
+import { Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries } from './fx.js';
 import { xraySVG } from './xray.js';
@@ -531,10 +531,14 @@ function game() {
     function predictLanding(p) {
         _lp.copy(p.pos); _lv.copy(p.vel);
         const h = 0.05;
-        for (let t = 0; t < 6; t += h) {
-            _lv.y -= 9.81 * h;
-            _lp.addScaledVector(_lv, h);
-            if (_lp.y <= heightAt(_lp.x, _lp.z)) return { pos: _lp.clone(), t: t + h };
+        let t = 0;
+        for (let n = 0; n < 200; n++) {
+            // Same slow-down at the top of a big air as the player gets.
+            const gy = heightAt(_lp.x, _lp.z), k = hangRate(_lv.y, _lp.y - gy, p.bigAir);
+            _lv.y -= 9.81 * h * k;
+            _lp.addScaledVector(_lv, h * k);
+            t += h;
+            if (_lp.y <= heightAt(_lp.x, _lp.z)) return { pos: _lp.clone(), t };
         }
         return null;
     }
