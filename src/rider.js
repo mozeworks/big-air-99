@@ -21,7 +21,7 @@ const STANCE = 0.27;
 const COLORS = {
     jacket: 0xb8432b, panel: 0x8a8f99, stripe: 0xc9d6a6, stripeEdge: 0x15161a, pants: 0x5f6e3a, glove: 0x111111,
     skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x3c4431, goggle: 0xf2e019, board: 0xf3f1ea,
-    boardGraphic: 0x1c1c1c, binding: 0x222428, boot: 0x2b2d33,
+    boardGraphic: 0x1c1c1c, boardBase: 0x111214, binding: 0x222428, boot: 0x2b2d33,
 };
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
@@ -41,9 +41,12 @@ const SPRINGS = {
 // z0..z1 picks a section along the length (a snapped half uses one side).
 export const BOARD_HALF_LEN = 0.8;
 const BOARD_T = 0.035;
+// Half-width at the waist. Poses were authored for 0.135 with hands at the
+// edge (|x| ~0.13), so grab points are pushed out by the difference.
+export const BOARD_HALF_W = 0.165, GRAB_EDGE_SHIFT = BOARD_HALF_W - 0.135;
 function boardHalfWidth(z) {
     const a = Math.abs(z), tip = 0.64, L = BOARD_HALF_LEN;
-    const w = 0.135 - 0.008 * Math.cos(Math.PI * Math.min(a, tip) / (2 * tip));   // sidecut: waist a touch narrower
+    const w = BOARD_HALF_W - 0.008 * Math.cos(Math.PI * Math.min(a, tip) / (2 * tip));   // sidecut: waist a touch narrower
     if (a <= tip) return w;
     const u = Math.min(1, (a - tip) / (L - tip));
     return w * Math.pow(Math.max(0, 1 - u ** 2.6), 1 / 2.6);                      // blunt round tip
@@ -64,10 +67,12 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
         }
     }
     const R = 2 * (M + 1), top = (i, j) => i * R + j, bot = (i, j) => i * R + M + 1 + j;
+    // Index lists per material group: 0 = topsheet + sidewalls, 1 = base.
+    const base = [];
     for (let i = 0; i < N; i++) {
         for (let j = 0; j < M; j++) {
             idx.push(top(i, j), top(i + 1, j), top(i, j + 1), top(i, j + 1), top(i + 1, j), top(i + 1, j + 1));
-            idx.push(bot(i, j), bot(i, j + 1), bot(i + 1, j), bot(i, j + 1), bot(i + 1, j + 1), bot(i + 1, j));
+            base.push(bot(i, j), bot(i, j + 1), bot(i + 1, j), bot(i, j + 1), bot(i + 1, j + 1), bot(i + 1, j));
         }
         // Edges: toe side (j = M) and heel side (j = 0).
         idx.push(top(i, M), top(i + 1, M), bot(i, M), bot(i, M), top(i + 1, M), bot(i + 1, M));
@@ -82,15 +87,18 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
+    g.setIndex(idx.concat(base));
+    g.addGroup(0, idx.length, 0);
+    g.addGroup(idx.length, base.length, 1);
     g.computeVertexNormals();
     return g;
 }
 
-// Base graphic, 90s style: "Moze" in a big slanted brush script, hot pink,
+// Base graphic, 90s style: "Moze" in a big slanted brush script, white on
+// the black base,
 // running down the board, with a long swoosh that sweeps up under it from
 // the tail end and trails off past the last letter.
-const BASE_PINK = '#e8197d', BASE_INK = '#7a0c3f';
+const BASE_FILL = '#f4f2ec', BASE_INK = '#000000';   // fill, outline
 function baseTexture() {
     const W = 1024, H = 256;
     const c = document.createElement('canvas');
@@ -137,7 +145,7 @@ function baseTexture() {
     g.fillStyle = BASE_INK; g.strokeStyle = BASE_INK;
     swoosh(5);
     g.lineWidth = 7; text(true);
-    g.fillStyle = BASE_PINK; g.strokeStyle = BASE_PINK;
+    g.fillStyle = BASE_FILL; g.strokeStyle = BASE_FILL;
     swoosh(0);
     g.lineWidth = 1.5; text(true); text(false);
 
@@ -352,7 +360,7 @@ export class Rider {
 
         // Board + bindings + boots: rigid group that the pose moves around.
         this.board = new THREE.Group();
-        const deck = new THREE.Mesh(boardGeometry(), mat(COLORS.board));
+        const deck = new THREE.Mesh(boardGeometry(), [mat(COLORS.board), mat(COLORS.boardBase)]);
         const graphic = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, 0.16), mat(COLORS.boardGraphic));
         graphic.position.set(0, 0.022, -0.45);
         const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.3), mat(0xd8261e));
@@ -362,7 +370,7 @@ export class Rider {
         // with the tops of the letters toward the heel edge: that edge is up
         // when you grab a method, so the name reads upright for a goofy rider.
         // setGoofy() keeps it from reading mirrored.
-        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.26), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
+        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.26 * BOARD_HALF_W / 0.135), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
         this.baseLabel.position.y = -0.0185;
         this.baseLabel.rotation.set(Math.PI / 2, 0, Math.PI / 2);
         this.board.add(this.baseLabel);
@@ -674,7 +682,8 @@ export class Rider {
             tgt.set(free[0], free[1], free[2]);
             if (flail > 0) tgt.add(tmp.set(Math.sin(time * 17 + sideZ) * 0.4, Math.cos(time * 13 * sideZ) * 0.4, Math.sin(time * 11) * 0.3).multiplyScalar(flail));
             if (grabWeight > 0) {
-                grabW.set(grabPt[0], grabPt[1], grabPt[2]).applyMatrix4(this.board.matrix);
+                const gx = grabPt[0] + (Math.abs(grabPt[0]) > 0.1 ? Math.sign(grabPt[0]) * GRAB_EDGE_SHIFT : 0);
+                grabW.set(gx, grabPt[1], grabPt[2]).applyMatrix4(this.board.matrix);
                 tgt.lerp(grabW, grabWeight);
             }
             // Elbow direction (torso frame). A pose can override it per arm,
