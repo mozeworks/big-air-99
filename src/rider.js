@@ -2,6 +2,7 @@ import * as THREE from 'three';
 // The body is built from chunky SSX-style parts (src/riderparts/); this file
 // owns the rig, the poses and the motion.
 import { buildTorso } from './riderparts/torso.js';
+import { buildBinding } from './riderparts/binding.js';
 import { buildArm } from './riderparts/arms.js';
 import { buildLeg, placeLeg } from './riderparts/legs.js';
 import { buildHead } from './riderparts/head.js';
@@ -17,6 +18,13 @@ const HEAD_UP = 0.16;   // head centre above the neck point (the head is big now
 const UP = new THREE.Vector3(0, 1, 0);
 const THIGH = 0.46, SHIN = 0.46, UPPER_ARM = 0.33, FOREARM = 0.32, SPINE = 0.52;
 const STANCE = 0.27;
+// Binding angles, front / back (both positive: toes turned toward the nose,
+// which is -z). Rotating about +y by a positive angle swings the toes (+x)
+// toward -z.
+const FRONT_ANGLE = 27 * Math.PI / 180, BACK_ANGLE = 12 * Math.PI / 180;
+// The boot mesh reaches further toward the toes than the heel, so the ankle
+// sits a little toward the heel edge to centre the boot across the board.
+const ANKLE_X = -0.048;
 
 const COLORS = {
     jacket: 0xb8432b, panel: 0x8a8f99, stripe: 0xc9d6a6, stripeEdge: 0x15161a, pants: 0x5f6e3a, glove: 0x111111,
@@ -32,38 +40,58 @@ const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 // later, head and hands last with a little overshoot. That overlap is what
 // keeps the rider from moving like one rigid block.
 const SPRINGS = {
-    hip: [4.2, 0.5], torso: [3.0, 0.42], twist: [2.6, 0.4], head: [2.4, 0.42],
-    lHand: [1.9, 0.34], rHand: [2.0, 0.36],
+    hip: [4.2, 0.5], torso: [3.0, 0.6], twist: [2.2, 0.7], head: [2.4, 0.6],
+    // Arms: slow and well damped, so they flow into place through a turn
+    // instead of snapping or bouncing.
+    lHand: [2.4, 0.9], rHand: [2.3, 0.9],
 };
 
 // The board: one piece with a slight sidecut and round nose and tail that
 // curve up off the snow. Built as a grid so the kick bends smoothly.
 // z0..z1 picks a section along the length (a snapped half uses one side).
-export const BOARD_HALF_LEN = 0.8;
-const BOARD_T = 0.035;
+export const BOARD_HALF_LEN = 0.81;   // 162 cm: he stands about 6'2", so a 160-165
+const BOARD_T = 0.013;          // real boards are about a centimetre thick
+const DECK_TOP = BOARD_T / 2;
 // Half-width at the waist. Poses were authored for 0.135 with hands at the
 // edge (|x| ~0.13), so grab points are pushed out by the difference.
 export const BOARD_HALF_W = 0.165, GRAB_EDGE_SHIFT = BOARD_HALF_W - 0.135;
+// Nose (-z) is round; the tail (+z) is a wide 90s tail: flat across the
+// end, with big rounded corners (a rounded-rectangle corner of radius TAIL_R).
+const TAIL_R = 0.1, TAIL_TIP = BOARD_HALF_LEN - TAIL_R;
 function boardHalfWidth(z) {
-    const a = Math.abs(z), tip = 0.64, L = BOARD_HALF_LEN;
-    const w = BOARD_HALF_W - 0.008 * Math.cos(Math.PI * Math.min(a, tip) / (2 * tip));   // sidecut: waist a touch narrower
+    const a = Math.abs(z), L = BOARD_HALF_LEN, tip = z < 0 ? 0.64 : TAIL_TIP;
+    const w = BOARD_HALF_W - 0.008 * Math.cos(Math.PI * Math.min(a, 0.64) / (2 * 0.64));   // sidecut: waist a touch narrower
     if (a <= tip) return w;
     const u = Math.min(1, (a - tip) / (L - tip));
-    return w * Math.pow(Math.max(0, 1 - u ** 2.6), 1 / 2.6);                      // blunt round tip
+    if (z < 0) return w * Math.pow(Math.max(0, 1 - u ** 2.6), 1 / 2.6);          // blunt round nose
+    const d = (a - tip);                                                          // into the corner
+    return w - TAIL_R + Math.sqrt(Math.max(0, TAIL_R * TAIL_R - d * d));          // flat tail, round corners
 }
 function boardKick(z) {
-    const u = Math.max(0, (Math.abs(z) - 0.56) / (BOARD_HALF_LEN - 0.56));
-    return 0.12 * u * u;
+    // Nose: a long, gentle rise, about 6 cm over the last 30 cm (~20° at the
+    // tip). Tail: a bit lower, a 4.5 cm lift over the last 28 cm.
+    if (z < 0) {
+        const u = Math.max(0, (-z - 0.5) / (BOARD_HALF_LEN - 0.5));
+        return 0.06 * u * u;
+    }
+    const u = Math.max(0, (z - 0.52) / (BOARD_HALF_LEN - 0.52));
+    return 0.045 * u * u;
 }
 export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
-    const N = Math.max(4, Math.round((z1 - z0) / 0.02)), M = 8;
-    const pos = [], idx = [];
+    const N = Math.max(4, Math.round((z1 - z0) / 0.01)), M = 8;
+    const pos = [], idx = [], uv = [];
     // Rows along z; each row: M+1 top vertices, then M+1 bottom vertices.
     for (let i = 0; i <= N; i++) {
         const z = z0 + (z1 - z0) * i / N;
         const w = boardHalfWidth(z), y = boardKick(z);
         for (const side of [1, -1]) {
-            for (let j = 0; j <= M; j++) pos.push(-w + 2 * w * j / M, y + side * BOARD_T / 2, z);
+            for (let j = 0; j <= M; j++) {
+                const x = -w + 2 * w * j / M;
+                pos.push(x, y + side * BOARD_T / 2, z);
+                // u runs nose -> tail, v across the board (not stretched at the
+                // tips), toe edge at v = 0 so the print reads right from below.
+                uv.push((z + BOARD_HALF_LEN) / (2 * BOARD_HALF_LEN), 0.5 - x / (2 * BOARD_HALF_W));
+            }
         }
     }
     const R = 2 * (M + 1), top = (i, j) => i * R + j, bot = (i, j) => i * R + M + 1 + j;
@@ -78,7 +106,7 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
         idx.push(top(i, M), top(i + 1, M), bot(i, M), bot(i, M), top(i + 1, M), bot(i + 1, M));
         idx.push(top(i, 0), bot(i, 0), top(i + 1, 0), bot(i, 0), bot(i + 1, 0), top(i + 1, 0));
     }
-    // Close the ends (only matters for a snapped half: a round tip has zero width).
+    // Close the ends (a snapped half, and the square tail; the round nose has zero width).
     for (const [i, flip] of [[0, false], [N, true]]) {
         for (let j = 0; j < M; j++) {
             const a = top(i, j), b = top(i, j + 1), c = bot(i, j), d = bot(i, j + 1);
@@ -87,6 +115,7 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx.concat(base));
     g.addGroup(0, idx.length, 0);
     g.addGroup(idx.length, base.length, 1);
@@ -94,92 +123,213 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
     return g;
 }
 
-// Base graphic, 90s style: "Moze" in a big slanted brush script, white on
-// the black base,
-// running down the board, with a long swoosh that sweeps up under it from
-// the tail end and trails off past the last letter.
-const BASE_FILL = '#f4f2ec', BASE_INK = '#000000';   // fill, outline
+// Base graphic, after a late-80s pro model: the rider's name in huge bold
+// speckled block letters running down the board from the nose, a small
+// hand signature, and a square "AIR" block on the tail. The canvas covers
+// the whole base: x runs nose -> tail, y runs across the board.
+const BASE_FILL = '#f4f2ec', BASE_INK = '#000000';
 function baseTexture() {
-    const W = 1024, H = 256;
+    const W = 2048, H = Math.round(W * BOARD_HALF_W / BOARD_HALF_LEN);   // board's own aspect
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     const g = c.getContext('2d');
+    g.fillStyle = '#111214';
+    g.fillRect(0, 0, W, H);
+    // Board length in canvas px per metre, and a helper to place by metres
+    // from the nose.
+    const px = W / (2 * BOARD_HALF_LEN), at = m => m * px;
 
-    // The swoosh: a tapered stroke, thin at the start, fat in the middle,
-    // thinning to a point at the far end.
-    const swoosh = (grow) => {
-        const pts = [];
-        for (let i = 0; i <= 64; i++) {
-            const t = i / 64;
-            const x = 8 + t * 1010;
-            const y = 236 - 150 * t * t + 22 * Math.sin(t * Math.PI);
-            const w = (3 + 18 * Math.sin(Math.PI * Math.pow(t, 0.7))) + grow;
-            pts.push([x, y, w]);
-        }
-        g.beginPath();
-        pts.forEach(([x, y, w], i) => i ? g.lineTo(x, y - w / 2) : g.moveTo(x, y - w / 2));
-        for (let i = pts.length - 1; i >= 0; i--) g.lineTo(pts[i][0], pts[i][1] + pts[i][2] / 2);
-        g.closePath();
-        g.fill();
-    };
-
-    const word = 'Moze';
-    const font = '260px "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive';
-    g.font = font;
-    g.textBaseline = 'alphabetic';
+    // MOSELEY: tall bold letters along the length, light grey with a dark
+    // speckle and a thin black keyline, like screen-printed glitter ink.
+    const word = 'MOSELEY';
+    g.font = '900 300px "Arial Black", Impact, sans-serif';
+    g.textBaseline = 'middle';
     const tw = g.measureText(word).width;
-    const sx = 950 / tw;
-    const text = (stroke) => {
-        g.save();
-        g.translate(14, 196);
-        g.transform(1, 0, -0.22, 1, 0, 0);   // extra slant
-        g.scale(sx, 1);
-        g.font = font;
-        if (stroke) g.strokeText(word, 0, 0); else g.fillText(word, 0, 0);
-        g.restore();
+    // Runs straight down the board, parallel to the edges.
+    const x0 = at(0.15), len = at(0.68), hy = H * 0.5 + 25;   // +25: centres the caps across the board
+    const place = (ctx) => {
+        ctx.translate(x0, hy); ctx.scale(len / tw, (H * 0.78) / 300);
     };
-
+    g.save();
+    place(g);
     g.lineJoin = 'round';
-    // Thin dark outline under everything, then the pink on top. Keep the
-    // strokes light so the counters (the hole in the o) stay open.
-    g.fillStyle = BASE_INK; g.strokeStyle = BASE_INK;
-    swoosh(5);
-    g.lineWidth = 7; text(true);
-    g.fillStyle = BASE_FILL; g.strokeStyle = BASE_FILL;
-    swoosh(0);
-    g.lineWidth = 1.5; text(true); text(false);
+    g.lineWidth = 14; g.strokeStyle = '#000'; g.strokeText(word, 0, 0);
+    g.fillStyle = '#c9cbcf'; g.fillText(word, 0, 0);
+    g.restore();
+    // Speckle only inside the letters.
+    g.save();
+    g.globalCompositeOperation = 'source-atop';
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const txt = document.createElement('canvas'); txt.width = W; txt.height = H;
+    const t = txt.getContext('2d');
+    place(t);
+    t.font = g.font; t.textBaseline = 'middle'; t.fillText(word, 0, 0);
+    const mask = t.getImageData(0, 0, W, H).data;
+    g.restore();
+    for (let i = 0; i < 26000; i++) {
+        const x = Math.floor(rnd() * W), y = Math.floor(rnd() * H);
+        if (mask[(y * W + x) * 4 + 3] < 200) continue;
+        g.fillStyle = rnd() < 0.55 ? '#55585e' : '#f2f3f5';
+        g.fillRect(x, y, 2 + rnd() * 3, 2 + rnd() * 3);
+    }
+
+    // Signature: hand-written in hot pink-red, "Jeremy" stacked over
+    // "Moseley" and staggered, the pair turned to 45 degrees.
+    g.save();
+    g.translate(at(1.1), H * 0.5 - 34);   // -34: centres the pair across the board
+    g.rotate(-Math.PI / 4);
+    g.font = '86px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    for (const [word, dx, dy] of [['Jeremy', -30, -52], ['Moseley', -38, 54]]) {
+        g.lineWidth = 5; g.strokeStyle = '#000'; g.strokeText(word, dx, dy);
+        g.fillStyle = '#e8456b'; g.fillText(word, dx, dy);
+    }
+    g.restore();
+
+    // AIR: a navy block across the tail with a torn right edge and tall
+    // yellow condensed letters standing across the board.
+    const bx0 = at(1.3), bx1 = at(1.53), by0 = H * 0.1, by1 = H * 0.9;
+    g.fillStyle = '#16244f';
+    g.beginPath();
+    g.moveTo(bx0, by0); g.lineTo(bx1, by0);
+    for (let y = by0; y <= by1; y += 10) g.lineTo(bx1 + (rnd() - 0.5) * 12, y);   // ragged edge
+    g.lineTo(bx0, by1); g.closePath(); g.fill();
+    g.save();
+    g.translate((bx0 + bx1) / 2, (by0 + by1) / 2);
+    g.rotate(-Math.PI / 2);                      // letter tops toward the nose
+    g.font = '200px Impact, "Arial Narrow", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const aw = g.measureText('AIR').width;
+    g.scale((by1 - by0) * 0.78 / aw, (bx1 - bx0) * 0.86 / 200);
+    g.fillStyle = '#f5d22e'; g.fillText('AIR', 0, 6);
+    g.restore();
 
     const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
+    return tex;
+}
+
+// Topsheet: Jackson Pollock style drip-and-splatter in red, yellow and
+// black, poured over a red ground (mostly red and black, yellow accents), with a black box up on the nose carrying the
+// name. Same canvas layout as the base: x runs nose -> tail.
+function topTexture() {
+    const W = 2048, H = Math.round(W * BOARD_HALF_W / BOARD_HALF_LEN);
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    let seed = 1999; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // The topsheet shares the base's UVs but is seen from the other side,
+    // so draw it flipped across the width to read the right way round.
+    g.translate(0, H); g.scale(1, -1);
+    // Red ground, so no white shows through the pour.
+    g.fillStyle = '#d4231c';
+    g.fillRect(0, 0, W, H);
+    const COLS = { red: '#d4231c', yellow: '#f6c917', black: '#141414' };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // A poured drip line: a long wandering stroke whose width swells and
+    // thins as the paint runs out, with blobs where it pooled.
+    const drip = (col, wMax) => {
+        let x = rnd() * W, y = rnd() * H, a = rnd() * Math.PI * 2;
+        const n = 40 + rnd() * 90;
+        g.strokeStyle = col; g.fillStyle = col;
+        for (let i = 0; i < n; i++) {
+            a += (rnd() - 0.5) * 0.9;
+            const step = 10 + rnd() * 26, nx = x + Math.cos(a) * step, ny = y + Math.sin(a) * step * 0.6;
+            g.lineWidth = Math.max(0.8, wMax * (0.25 + 0.75 * Math.abs(Math.sin(i * 0.21 + rnd()))));
+            g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+            if (rnd() < 0.05) { g.beginPath(); g.arc(nx, ny, wMax * (0.8 + rnd()), 0, Math.PI * 2); g.fill(); }
+            x = nx; y = ny;
+            if (y < -20 || y > H + 20) a = -a;
+        }
+    };
+    // A splat: a blob with a ring of flung drops around it.
+    const splat = (col, r) => {
+        const x = rnd() * W, y = rnd() * H;
+        g.fillStyle = col;
+        g.beginPath();
+        for (let i = 0; i <= 24; i++) {
+            const a = i / 24 * Math.PI * 2, rr = r * (0.7 + rnd() * 0.5);
+            const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+            i ? g.lineTo(px, py) : g.moveTo(px, py);
+        }
+        g.fill();
+        for (let i = 0; i < 14; i++) {
+            const a = rnd() * Math.PI * 2, d = r * (1.3 + rnd() * 2.5);
+            g.beginPath(); g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 1 + rnd() * r * 0.18, 0, Math.PI * 2); g.fill();
+        }
+    };
+    // A fine spray of specks flicked off the stick.
+    const flick = (col) => {
+        const x = rnd() * W, y = rnd() * H, a = rnd() * Math.PI * 2;
+        g.fillStyle = col;
+        for (let i = 0; i < 40; i++) {
+            const d = rnd() * 140, sp = (rnd() - 0.5) * 0.5;
+            g.beginPath(); g.arc(x + Math.cos(a + sp) * d * 1.6, y + Math.sin(a + sp) * d * 1.1, 1.5 + rnd() * 5, 0, Math.PI * 2); g.fill();
+        }
+    };
+    // Build it up in layers like a real pour: fat black and red first,
+    // yellow through the middle, then a web of thin black on top.
+    for (let i = 0; i < 30; i++) drip(COLS.black, 22);               // heavy black pours
+    for (let i = 0; i < 22; i++) splat(COLS.black, 16 + rnd() * 30);
+    for (let i = 0; i < 26; i++) drip(COLS.red, 22);                 // red back over the black
+    for (let i = 0; i < 16; i++) splat(COLS.red, 14 + rnd() * 26);
+    for (let i = 0; i < 12; i++) drip(COLS.yellow, 10);              // yellow as accents only
+    for (let i = 0; i < 6; i++) splat(COLS.yellow, 8 + rnd() * 14);
+    for (let i = 0; i < 70; i++) flick([COLS.black, COLS.red, COLS.black, COLS.yellow][i % 4]);
+    for (let i = 0; i < 36; i++) drip(COLS.black, 6);                // thin black web on top
+    for (let i = 0; i < 8; i++) drip(COLS.yellow, 4);
+
+    // Name box on the nose: a black rectangle along the right-hand edge
+    // (looking down at the top, nose up) with the name in white.
+    const px = W / (2 * BOARD_HALF_LEN), at = m => m * px;
+    const bx0 = at(0.1), bx1 = at(0.43), by0 = H * 0.07, by1 = H * 0.34;
+    g.fillStyle = COLS.black;
+    g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    g.font = '900 200px "Arial Black", Impact, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const tw = g.measureText('MOSELEY').width;
+    g.save();
+    g.translate((bx0 + bx1) / 2, (by0 + by1) / 2);
+    g.scale((bx1 - bx0) * 0.86 / tw, (by1 - by0) * 0.72 / 200);
+    g.fillStyle = '#ffffff'; g.fillText('MOSELEY', 0, 0);
+    g.restore();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 8;
     return tex;
 }
 
 // --------------------------------------------------------------- poses
 // v3 arrays are [x, y, z]; rotations are Euler [x, y, z] radians.
 export const POSES = {
+    // Athletic stance: hips high and a touch toward the tail (front leg
+    // straighter than the back), knees pinched in toward each other over the
+    // toes, chest square, hands quiet and low out in front.
     ride: {
-        hip: [0.03, 0.80, 0], torso: [0, 0.35, -0.14], head: [0, 0.95, -0.15],
+        hip: [0.03, 0.93, 0.05], torso: [0, 0.3, -0.08], head: [0, 0.95, -0.1],
         board: [0, 0, 0], boardRot: [0, 0, 0],
-        lHand: [0.22, 0.86, -0.52], rHand: [0.16, 0.74, 0.48],
-        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0],
+        lHand: [0.26, 1.0, -0.42], rHand: [0.2, 0.92, 0.4],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.2, -0.45],
     },
+    // Loading an ollie: sink, but stay off the snow.
     crouch: {
-        hip: [0.08, 0.56, 0], torso: [0, 0.3, -0.42], head: [0, 0.9, -0.05],
+        hip: [0.07, 0.72, 0.04], torso: [0, 0.3, -0.36], head: [0, 0.9, -0.05],
         board: [0, 0, 0], boardRot: [0, 0, 0],
-        lHand: [0.38, 0.55, -0.42], rHand: [0.3, 0.5, 0.42],
-        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0],
+        lHand: [0.36, 0.7, -0.4], rHand: [0.3, 0.66, 0.4],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.15, -0.35],
     },
     tuck: {
-        hip: [0.06, 0.58, 0.02], torso: [0, 0.75, -0.5], head: [0, 1.05, 0.05],
+        hip: [0.06, 0.72, 0.03], torso: [0, 0.75, -0.48], head: [0, 1.05, 0.05],
         board: [0, 0, 0], boardRot: [0, 0, 0],
-        lHand: [0.32, 0.6, -0.5], rHand: [0.32, 0.58, -0.25],
-        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.2, -0.2],
+        lHand: [0.34, 0.74, -0.46], rHand: [0.34, 0.72, -0.22],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.2, -0.2], kneeSplay: [-0.1, -0.3],
     },
     brake: {
-        hip: [-0.08, 0.66, 0], torso: [0, 0.1, 0.22], head: [0, 0.9, -0.2],
+        hip: [-0.08, 0.8, 0.03], torso: [0, 0.1, 0.22], head: [0, 0.9, -0.2],
         board: [0, 0, 0], boardRot: [0, 0, 0],
-        lHand: [0.05, 0.85, -0.55], rHand: [0.0, 0.8, 0.55],
-        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0],
+        lHand: [0.05, 0.95, -0.5], rHand: [0.0, 0.9, 0.5],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.15, -0.35],
     },
     air: {
         hip: [0.02, 0.70, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
@@ -360,25 +510,19 @@ export class Rider {
 
         // Board + bindings + boots: rigid group that the pose moves around.
         this.board = new THREE.Group();
-        const deck = new THREE.Mesh(boardGeometry(), [mat(COLORS.board), mat(COLORS.boardBase)]);
-        const graphic = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, 0.16), mat(COLORS.boardGraphic));
-        graphic.position.set(0, 0.022, -0.45);
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.3), mat(0xd8261e));
-        stripe.position.set(0.05, 0.022, 0.42);
-        this.board.add(deck, graphic, stripe);
-        // Base graphic, facing out of the base and running along the board
-        // with the tops of the letters toward the heel edge: that edge is up
-        // when you grab a method, so the name reads upright for a goofy rider.
-        // setGoofy() keeps it from reading mirrored.
-        this.baseLabel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.26 * BOARD_HALF_W / 0.135), new THREE.MeshLambertMaterial({ map: baseTexture(), transparent: true }));
-        this.baseLabel.position.y = -0.0185;
-        this.baseLabel.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-        this.board.add(this.baseLabel);
+        this.baseTex = baseTexture();
+        this.topTex = topTexture();
+        const deck = new THREE.Mesh(boardGeometry(), [new THREE.MeshLambertMaterial({ map: this.topTex }), new THREE.MeshLambertMaterial({ map: this.baseTex })]);
+        this.board.add(deck);
+        // Bindings, built in the boot's frame and placed exactly where the
+        // boots sit, so they line up with the feet.
+        this.highbacks = [];
         for (const z of [-STANCE, STANCE]) {
-            const binding = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.13), mat(COLORS.binding));
-            binding.position.set(0, 0.04, z);
-            binding.rotation.y = z < 0 ? -0.25 : 0.2;
-            this.board.add(binding);
+            const { group, highback } = buildBinding(COLORS);
+            group.position.set(0.02 + ANKLE_X, 0.09, z);
+            group.rotation.y = z < 0 ? FRONT_ANGLE : BACK_ANGLE;
+            this.board.add(group);
+            this.highbacks.push(highback);
         }
         this.rig.add(this.board);
 
@@ -503,42 +647,49 @@ export class Rider {
             if (Array.isArray(p[k])) { if (!t[k]) t[k] = []; for (let i = 0; i < p[k].length; i++) t[k][i] = p[k][i]; }
             else t[k] = p[k];
         }
-        // Carve angulation: sink the hips, fold at the waist against the lean,
-        // and edge the board harder than the body leans.
-        const ax = Math.abs(ux);
-        t.hip[1] -= Math.min(0.24, ax * 0.8);
-        t.hip[0] -= ux * 0.2;
-        t.torso[2] -= ux * 1.35;
-        t.boardRot[2] += ux * 0.45;
-        // Arms come out for balance in a carve: the leading arm reaches out
-        // over the nose and the inside of the turn, the back arm drops
-        // toward the snow on the inside.
-        t.lHand[1] += ax * 0.2; t.lHand[0] -= ux * 0.5; t.lHand[2] -= ax * 0.25;
-        t.rHand[1] -= ax * 0.45; t.rHand[0] -= ux * 0.6; t.rHand[2] += ax * 0.1;
+        // Carving, Craig Kelly style: the whole body leans into the turn as
+        // one piece (inclination) with only a little bend at the waist, the
+        // chest stays square to where he's going, and he sinks low into the
+        // carve and rises again between turns. ux > 0 is heelside (inside of
+        // the turn is the heel side, -x); ux < 0 is toeside.
+        const ax = Math.abs(ux), c = Math.min(1, ax / 0.45);  // 0..1 carve amount
+        const hs = Math.min(1, Math.max(0, ux) / 0.45);         // heelside share
+        t.hip[1] -= 0.1 * c * c + 0.15 * hs;      // sink in; sit down on heelside
+        t.hip[0] -= ux * 0.45;                    // hips well inside, over the edge
+        t.torso[2] -= ux * 0.15;                  // barely any bend: lean, not fold
+        t.boardRot[2] += ux * 0.3;
+        // Arms like a tightrope walker's pole: the front arm leads out ahead
+        // over the nose and the inside of the turn at chest height, pointing
+        // where he's going; the back hand trails low on the inside, down by
+        // the back knee, almost brushing the snow in a deep carve.
+        t.lHand[0] -= ux * 0.5; t.lHand[1] += c * 0.1 - hs * 0.06; t.lHand[2] -= c * 0.18 + hs * 0.1;
+        t.rHand[0] -= ux * 0.45; t.rHand[1] -= c * 0.36 + hs * 0.18; t.rHand[2] += c * 0.14;
         // Never perfectly still while riding: chatter from the snow scales
         // with speed, arms drift, the head bobs a touch.
         const sp = Math.min(1, this._vel.length() / 18) * g;
         t.hip[1] += (Math.sin(time * 23.1) + Math.sin(time * 31.7 + 1.3)) * 0.008 * sp;
         t.torso[0] += Math.sin(time * 1.9) * 0.04 * g;
         t.head[2] += Math.sin(time * 2.3 + 0.7) * 0.05 * g;
-        t.lHand[0] += Math.sin(time * 1.3) * 0.09 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.07 * g;
-        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.09 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.07 * g;
+        t.lHand[0] += Math.sin(time * 1.3) * 0.025 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.02 * g;
+        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.025 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.02 * g;
         // Shoulders lead spins; wind up the other way while loading an ollie.
         const mir = this.goofy ? -1 : 1;
         const lead = THREE.MathUtils.clamp(m.spinVel * 0.12, -0.6, 0.6) * (1 - g);
         const wind = -m.steer * m.charge * 0.55 * g;
         // On snow the shoulders turn into the carve before the board does.
-        const steerTwist = m.steer * 0.32 * g * (1 - m.charge);
+        // Just a touch: the chest stays square down the line of travel.
+        const steerTwist = m.steer * 0.16 * g * (1 - m.charge);
         t.twist += (lead + wind + steerTwist) * mir;
-        // Head keeps looking where we're going, a little ahead of the body.
-        t.head[1] += lead * mir * 0.6;
+        // Head keeps looking where we're going, a little ahead of the body,
+        // and turns to look through the carve.
+        t.head[1] += (lead * 0.6 + m.steer * 0.22 * g) * mir;
 
         // External pushes from the root's acceleration (inertia).
         const e = this._ext;
         e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 5.0; e.hip[2] = -acc.z * 1.6;
         e.torso[0] = -acc.z * 3.5; e.torso[1] = 0; e.torso[2] = acc.x * 3.5 - acc.y * 2.6;
         e.head[0] = -acc.z * 2.5; e.head[1] = 0; e.head[2] = acc.x * 2.0 - acc.y * 2.2;
-        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 1.2; e[h][1] = -acc.y * 1.4; e[h][2] = -acc.z * 1.2; }
+        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.35; e[h][1] = -acc.y * 0.45; e[h][2] = -acc.z * 0.35; }
 
         // Copy everything that isn't sprung straight through.
         for (const k in t) {
@@ -587,7 +738,18 @@ export class Rider {
     setGoofy(goofy) {
         this.goofy = goofy;
         this.rig.scale.x = goofy ? -1 : 1;
-        this.baseLabel.scale.x = goofy ? -1 : 1;   // un-mirror the lettering
+        // Un-mirror the base print (it's mapped across the board's width).
+        for (const t of [this.baseTex, this.topTex]) {
+            t.repeat.y = goofy ? -1 : 1;
+            t.offset.y = goofy ? 1 : 0;
+        }
+        // Same for the printed goggle strap and the beanie tag.
+        for (const gear of [this.gear?.goggles, this.gear?.beanie]) {
+            for (const t of gear?.userData.lettering || []) {
+                t.repeat.x = goofy ? -1 : 1;
+                t.offset.x = goofy ? 1 : 0;
+            }
+        }
     }
 
     // Blend toward a target pose; rate is 1/seconds.
@@ -642,9 +804,9 @@ export class Rider {
             const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
             if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
             const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
-            foot.set(0, 0.12, STANCE * sideZ).applyMatrix4(this.board.matrix);
-            const boot = this.boots[sideZ < 0 ? 0 : 1], by = sideZ < 0 ? -0.25 : 0.2;
-            boot.position.set(0.02, 0.1, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            foot.set(ANKLE_X, 0.11, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            const boot = this.boots[sideZ < 0 ? 0 : 1], by = sideZ < 0 ? FRONT_ANGLE : BACK_ANGLE;
+            boot.position.set(0.02 + ANKLE_X, 0.09, STANCE * sideZ).applyMatrix4(this.board.matrix);
             boot.quaternion.copy(this.board.quaternion).multiply(this._q.setFromAxisAngle(UP, by));
             if (p.free > 0) {
                 const f = sideZ < 0 ? p.lFoot : p.rFoot, k = Math.min(1, p.free);
@@ -656,6 +818,16 @@ export class Rider {
             placeLeg(thigh, j, knee);
             placeLeg(shin, knee, jEnd);
             kneeCap.position.copy(knee);
+            // Highback leans forward with the shin so it stays up the back of
+            // the calf, tucked inside the pants cuff.
+            const hb = this.highbacks[sideZ < 0 ? 0 : 1];
+            let lean = 0.3;
+            if (p.free < 0.5) {
+                tmp.subVectors(knee, jEnd).applyQuaternion(this._q.copy(this.board.quaternion).invert())
+                    .applyAxisAngle(UP, -by);
+                lean = THREE.MathUtils.clamp(Math.atan2(tmp.x, tmp.y) - 0.04, 0.15, 1.1);
+            }
+            hb.rotation.z = -lean;
         }
 
         // Head.

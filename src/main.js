@@ -482,7 +482,7 @@ function game() {
 
     function showTitle() {
         $('title').classList.add('show');
-        $('title-body').innerHTML = `<p class="stance">Stance: <b>${goofy ? 'GOOFY' : 'REGULAR'}</b> (${goofy ? 'right' : 'left'} foot forward) — <b>G</b> to switch</p>`
+        $('title-body').innerHTML = `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
             + (body.injuries.length
                 ? `<h2 class="hurt">RIDING HURT — THIS RUN</h2>${effectsList(body.effects)}<h2>Because of</h2>${injuryList(body.injuries, true)}`
                 : '');
