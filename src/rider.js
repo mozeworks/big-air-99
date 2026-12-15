@@ -383,12 +383,14 @@ export const POSES = {
     // out): one long line from fingertips to feet — torso fairly upright
     // (~22° back), both legs opened out and swung way back behind (front knee
     // ~55°, back leg ~94% straight), board trailing behind, grab arm straight
-    // to the heel edge just in front of the front foot, free arm straight up
-    // to the sky. Knees track over the toes. Solved with tools/solve-pose.mjs.
+    // to the heel edge just in front of the front foot, free arm reaching up
+    // and forward as a counterbalance. Knees track over the toes. Solved with tools/solve-pose.mjs.
     methodTweak: {
-        hip: [0.16, 0.86, 0], torso: [0, 0, 0.39], twist: 0.03, head: [0.15, 0.95, -0.35],   // spotting down the hill
+        // Chest opened up to face down the hill: shoulders square to the
+        // slope below (across the fall line), head spotting the landing.
+        hip: [0.16, 0.86, 0], torso: [0, 0, -0.15], twist: 1.45, head: [0.15, -0.2, -0.35],
         board: [-0.71, 0.97, -0.24], boardRot: [1.21, -0.2, -1.61],
-        lHand: [0, 0.7, -0.2], rHand: [-0.04, 1.86, 0.19],
+        lHand: [0, 0.7, -0.2], rHand: [0.55, 1.78, -0.5],   // free arm reaching up and forward, a counterbalance
         lGrab: 1, grabPt: [-0.13, 0.04, -0.38], knee: [1, 0.15, 0], kneeBoard: 1,
     },
     // Indy, rebuilt simple (2026-12-05, after the cranked versions looked

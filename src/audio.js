@@ -565,6 +565,17 @@ export class Sound {
         [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(t + 0.1 + i * 0.11, 0.2, 0.1, 'square', f));
     }
 
+    // A happy dog: a couple of quick yips.
+    bark(n = 2) {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (let i = 0; i < n; i++) {
+            const w = t + i * 0.19 + Math.random() * 0.04, p = 620 + Math.random() * 120;
+            this.voice(w, 0.1, 0.45, p, p * 0.62, 'a');
+            this.burst(w, 0.06, 0.12, 'bandpass', 1400, 2);
+        }
+    }
+
     // Ski patrol whistle.
     patrol() {
         if (!this.ctx) return;
