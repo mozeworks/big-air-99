@@ -86,6 +86,7 @@
     #title, #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #0d1b33e6; border: 3px solid #fff; padding: 26px 32px; width: min(460px, calc(100vw - 32px)); display: none; box-shadow: 8px 8px 0 #0005; }
     #title.show, #panel.show { display: block; }
     #title, #panel { max-height: calc(100vh - 32px); overflow-y: auto; }
+    #title { width: max-content; max-width: calc(100vw - 32px); padding: 22px 26px; }   /* hug the text, no dead space */
     h1 { font: italic 900 46px/1 Impact, 'Arial Black', sans-serif; color: #ffe14a; text-shadow: 3px 3px 0 #e8532b; letter-spacing: 1px; }
     h1.red { color: #ff3b30; text-shadow: 3px 3px 0 #000; }
     h2 { font-size: 12px; letter-spacing: 3px; margin: 16px 0 6px; opacity: .8; }
