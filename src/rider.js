@@ -55,28 +55,41 @@ const DECK_TOP = BOARD_T / 2;
 // Half-width at the waist. Poses were authored for 0.135 with hands at the
 // edge (|x| ~0.13), so grab points are pushed out by the difference.
 export const BOARD_HALF_W = 0.165, GRAB_EDGE_SHIFT = BOARD_HALF_W - 0.135;
-// Nose (-z) is round; the tail (+z) is a wide 90s tail: flat across the
-// end, with big rounded corners (a rounded-rectangle corner of radius TAIL_R).
-const TAIL_R = 0.1, TAIL_TIP = BOARD_HALF_LEN - TAIL_R;
+// Shape after a classic all-mountain board: round nose, a slightly blunter
+// round tail, and a real sidecut. Widest at the contact points (where the
+// tips start) at BOARD_HALF_W, curving in to a waist SIDECUT narrower.
+const NOSE_TIP = 0.62, TAIL_TIP = 0.65, SIDECUT = 0.027;
+// Stance setback: the deck sits 2 cm toward the nose under the bindings,
+// so the feet ride just behind centre, toward the tail.
+const SETBACK = 0.02, TAIL_KICK = 0.69;
 function boardHalfWidth(z) {
-    const a = Math.abs(z), L = BOARD_HALF_LEN, tip = z < 0 ? 0.64 : TAIL_TIP;
-    const w = BOARD_HALF_W - 0.008 * Math.cos(Math.PI * Math.min(a, 0.64) / (2 * 0.64));   // sidecut: waist a touch narrower
+    const a = Math.abs(z), L = BOARD_HALF_LEN, tip = z < 0 ? NOSE_TIP : TAIL_TIP;
+    const k = Math.min(a, tip) / tip;
+    const w = BOARD_HALF_W - SIDECUT * (1 - k * k);                               // sidecut arc
     if (a <= tip) return w;
-    const u = Math.min(1, (a - tip) / (L - tip));
-    if (z < 0) return w * Math.pow(Math.max(0, 1 - u ** 2.6), 1 / 2.6);          // blunt round nose
-    const d = (a - tip);                                                          // into the corner
-    return w - TAIL_R + Math.sqrt(Math.max(0, TAIL_R * TAIL_R - d * d));          // flat tail, round corners
+    const u = Math.min(1, (a - tip) / (L - tip)), e = z < 0 ? 2.0 : 3.2;          // nose an ellipse, tail blunter
+    return w * Math.pow(Math.max(0, 1 - u ** e), 1 / e);
+}
+// Camber: the deck arches up between the contact points, highest in the
+// middle (1.2 cm), so an unweighted board touches the snow only near the tips.
+const CAMBER = 0.012;
+function boardCamber(z) {
+    const k = Math.min(1, Math.abs(z) / (z < 0 ? NOSE_TIP : TAIL_KICK));
+    return CAMBER * (1 - k * k);
 }
 function boardKick(z) {
-    // Nose: a long, gentle rise, about 6 cm over the last 30 cm (~20° at the
-    // tip). Tail: a bit lower, a 4.5 cm lift over the last 28 cm.
+    // Short, tight kicks: the nose rises 9 cm over its last 19 cm (from the
+    // contact point); the tail is shorter and tighter, 6 cm over 12 cm.
     if (z < 0) {
-        const u = Math.max(0, (-z - 0.5) / (BOARD_HALF_LEN - 0.5));
-        return 0.06 * u * u;
+        const u = Math.max(0, (-z - NOSE_TIP) / (BOARD_HALF_LEN - NOSE_TIP));
+        return 0.09 * u * u + boardCamber(z);
     }
-    const u = Math.max(0, (z - 0.52) / (BOARD_HALF_LEN - 0.52));
-    return 0.045 * u * u;
+    const u = Math.max(0, (z - TAIL_KICK) / (BOARD_HALF_LEN - TAIL_KICK));
+    return 0.06 * u * u + boardCamber(z);
 }
+// How far the camber lifts the deck under each binding (deck geometry is
+// shifted by SETBACK, so binding z maps to z + SETBACK along the shape).
+const BIND_LIFT = [boardCamber(-STANCE + SETBACK), boardCamber(STANCE + SETBACK)];
 export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
     const N = Math.max(4, Math.round((z1 - z0) / 0.01)), M = 8;
     const pos = [], idx = [], uv = [];
@@ -87,7 +100,7 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
         for (const side of [1, -1]) {
             for (let j = 0; j <= M; j++) {
                 const x = -w + 2 * w * j / M;
-                pos.push(x, y + side * BOARD_T / 2, z);
+                pos.push(x, y + side * BOARD_T / 2, z - SETBACK);
                 // u runs nose -> tail, v across the board (not stretched at the
                 // tips), toe edge at v = 0 so the print reads right from below.
                 uv.push((z + BOARD_HALF_LEN) / (2 * BOARD_HALF_LEN), 0.5 - x / (2 * BOARD_HALF_W));
@@ -106,7 +119,7 @@ export function boardGeometry(z0 = -BOARD_HALF_LEN, z1 = BOARD_HALF_LEN) {
         idx.push(top(i, M), top(i + 1, M), bot(i, M), bot(i, M), top(i + 1, M), bot(i + 1, M));
         idx.push(top(i, 0), bot(i, 0), top(i + 1, 0), bot(i, 0), bot(i + 1, 0), top(i + 1, 0));
     }
-    // Close the ends (a snapped half, and the square tail; the round nose has zero width).
+    // Close the ends (a snapped half; the round nose and tail have zero width).
     for (const [i, flip] of [[0, false], [N, true]]) {
         for (let j = 0; j < M; j++) {
             const a = top(i, j), b = top(i, j + 1), c = bot(i, j), d = bot(i, j + 1);
@@ -176,7 +189,7 @@ function baseTexture() {
     // Signature: hand-written in hot pink-red, "Jeremy" stacked over
     // "Moseley" and staggered, the pair turned to 45 degrees.
     g.save();
-    g.translate(at(1.1), H * 0.5 - 34);   // -34: centres the pair across the board
+    g.translate(at(1.05), H * 0.5 - 34);   // -34: centres the pair across the board
     g.rotate(-Math.PI / 4);
     g.font = '86px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
     g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -189,7 +202,7 @@ function baseTexture() {
 
     // AIR: a navy block across the tail with a torn right edge and tall
     // yellow condensed letters standing across the board.
-    const bx0 = at(1.3), bx1 = at(1.53), by0 = H * 0.1, by1 = H * 0.9;
+    const bx0 = at(1.17), bx1 = at(1.57), by0 = H * 0.18, by1 = H * 0.82;   // about 2x as long as it is wide, out toward the tail end
     g.fillStyle = '#16244f';
     g.beginPath();
     g.moveTo(bx0, by0); g.lineTo(bx1, by0);
@@ -283,7 +296,7 @@ function topTexture() {
     // Name box on the nose: a black rectangle along the right-hand edge
     // (looking down at the top, nose up) with the name in white.
     const px = W / (2 * BOARD_HALF_LEN), at = m => m * px;
-    const bx0 = at(0.1), bx1 = at(0.43), by0 = H * 0.07, by1 = H * 0.34;
+    const bx0 = at(0.14), bx1 = at(0.41), by0 = H * 0.11, by1 = H * 0.36;   // clear of the nose curve and front binding
     g.fillStyle = COLS.black;
     g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
     g.font = '900 200px "Arial Black", Impact, sans-serif';
@@ -294,6 +307,7 @@ function topTexture() {
     g.scale((bx1 - bx0) * 0.86 / tw, (by1 - by0) * 0.72 / 200);
     g.fillStyle = '#ffffff'; g.fillText('MOSELEY', 0, 0);
     g.restore();
+
 
     const tex = new THREE.CanvasTexture(c);
     tex.anisotropy = 8;
@@ -519,7 +533,7 @@ export class Rider {
         this.highbacks = [];
         for (const z of [-STANCE, STANCE]) {
             const { group, highback } = buildBinding(COLORS);
-            group.position.set(0.02 + ANKLE_X, 0.09, z);
+            group.position.set(0.02 + ANKLE_X, 0.09 + BIND_LIFT[z < 0 ? 0 : 1], z);
             group.rotation.y = z < 0 ? FRONT_ANGLE : BACK_ANGLE;
             this.board.add(group);
             this.highbacks.push(highback);
@@ -804,9 +818,9 @@ export class Rider {
             const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
             if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
             const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
-            foot.set(ANKLE_X, 0.11, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            foot.set(ANKLE_X, 0.11 + BIND_LIFT[sideZ < 0 ? 0 : 1], STANCE * sideZ).applyMatrix4(this.board.matrix);
             const boot = this.boots[sideZ < 0 ? 0 : 1], by = sideZ < 0 ? FRONT_ANGLE : BACK_ANGLE;
-            boot.position.set(0.02 + ANKLE_X, 0.09, STANCE * sideZ).applyMatrix4(this.board.matrix);
+            boot.position.set(0.02 + ANKLE_X, 0.09 + BIND_LIFT[sideZ < 0 ? 0 : 1], STANCE * sideZ).applyMatrix4(this.board.matrix);
             boot.quaternion.copy(this.board.quaternion).multiply(this._q.setFromAxisAngle(UP, by));
             if (p.free > 0) {
                 const f = sideZ < 0 ? p.lFoot : p.rFoot, k = Math.min(1, p.free);
