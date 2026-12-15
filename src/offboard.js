@@ -29,11 +29,11 @@ export function standingPose() {
     p.free = 1;
     set3(p.hip, 0, 0.92, 0);
     set3(p.torso, 0, 0, 0.02);
-    set3(p.head, 0, 0.25, -0.05);
+    set3(p.head, 0, 0.25, 0.06);   // chin up
     set3(p.knee, 1, 0.1, 0);
     p.kneeBoard = 0; p.kneeLocal = 0;
-    set3(p.lFoot, 0.02, 0.07, -0.16);
-    set3(p.rFoot, -0.02, 0.07, 0.16);
+    set3(p.lFoot, 0.02, 0.07, -0.21);   // feet planted wide
+    set3(p.rFoot, -0.02, 0.07, 0.21);
     set3(p.lHand, 0.15, 0.9, -0.3);
     set3(p.rHand, 0.0, 0.85, 0.3);
     p.lGrab = p.rGrab = 0;
