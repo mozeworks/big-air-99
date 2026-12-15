@@ -39,11 +39,13 @@ const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 // spring ([frequency Hz, damping ratio]). Hips react first, the torso a beat
 // later, head and hands last with a little overshoot. That overlap is what
 // keeps the rider from moving like one rigid block.
+// Strong, not floppy: quick enough that he drives into each move and
+// damped so nothing bounces or dangles after it (soft, bouncy springs made
+// him look like a puppet on strings).
 const SPRINGS = {
-    hip: [4.2, 0.5], torso: [3.0, 0.6], twist: [2.2, 0.7], head: [2.4, 0.6],
-    // Arms: slow and well damped, so they flow into place through a turn
-    // instead of snapping or bouncing.
-    lHand: [2.4, 0.9], rHand: [2.3, 0.9],
+    hip: [5.5, 0.75], torso: [4.5, 0.8], twist: [3.5, 0.8], head: [4.0, 0.8],
+    // Arms settle into place through a turn without snapping or bouncing.
+    lHand: [3.2, 0.85], rHand: [3.1, 0.85],
 };
 
 // The board: one piece with a slight sidecut and round nose and tail that
@@ -338,13 +340,15 @@ function topTexture() {
 // --------------------------------------------------------------- poses
 // v3 arrays are [x, y, z]; rotations are Euler [x, y, z] radians.
 export const POSES = {
-    // Athletic stance: hips high and a touch toward the tail (front leg
-    // straighter than the back), knees pinched in toward each other over the
-    // toes, chest square, hands quiet and low out in front.
+    // Athletic stance, strong and loaded: sat down into the board with the
+    // knees properly bent over the toes (hips a touch toward the tail), chest
+    // up and proud, chin up, arms up and working out in front of the body
+    // with the elbows bent and out, like he's ready to take a hit.
     ride: {
-        hip: [0.03, 0.93, 0.05], torso: [0, 0.3, -0.08], head: [0, 0.95, -0.1],
+        hip: [0.03, 0.84, 0.05], torso: [0, 0.3, 0.02], head: [0, 0.95, 0.08],
         board: [0, 0, 0], boardRot: [0, 0, 0],
-        lHand: [0.26, 1.0, -0.42], rHand: [0.2, 0.92, 0.4],
+        lHand: [0.34, 1.08, -0.46], rHand: [0.24, 1.0, 0.46],
+        lElbow: [-0.6, -0.7, -0.7], rElbow: [-0.6, -0.7, 0.7],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.2, -0.45],
     },
     // Loading an ollie: sink, but stay off the snow.
@@ -482,6 +486,11 @@ export const POSES = {
 // space), with the board wherever board / boardRot put it, e.g. in the hands.
 const POSE_DEFAULTS = { free: 0, lFoot: [0, 0.07, -0.17], rFoot: [0, 0.07, 0.17], lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
     lElbow: [-0.2, -1, -0.5], rElbow: [-0.2, -1, 0.5],
+    // Left-hand grip shape (board space): with lHandAim at 1 the glove turns
+    // so the fingers point along lFingers and the palm faces lPalm, instead
+    // of just carrying on along the forearm. Lets a hand wrap round an edge.
+    // lCurl closes the left glove's fingers further from the knuckles (radians).
+    lHandAim: 0, lFingers: [0, 1, 0], lPalm: [1, 0, 0], lCurl: 0,
     // Ragdoll: when rag > 0.5 the torso / head / board orientations come from
     // these quaternions [x, y, z, w] instead of the Euler angles (see ragdoll.js).
     rag: 0, torsoQ: [0, 0, 0, 1], headQ: [0, 0, 0, 1], boardQ: [0, 0, 0, 1] };
@@ -609,6 +618,7 @@ export class Rider {
         // Scratch vectors.
         this._v = Array.from({ length: 16 }, () => new THREE.Vector3());
         this._q = new THREE.Quaternion();
+        this._m4 = new THREE.Matrix4();
         this._e = new THREE.Euler();
         this._m = new THREE.Matrix4();
         this.flail = 0;
@@ -707,10 +717,10 @@ export class Rider {
         // with speed, arms drift, the head bobs a touch.
         const sp = Math.min(1, this._vel.length() / 18) * g;
         t.hip[1] += (Math.sin(time * 23.1) + Math.sin(time * 31.7 + 1.3)) * 0.008 * sp;
-        t.torso[0] += Math.sin(time * 1.9) * 0.04 * g;
-        t.head[2] += Math.sin(time * 2.3 + 0.7) * 0.05 * g;
-        t.lHand[0] += Math.sin(time * 1.3) * 0.025 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.02 * g;
-        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.025 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.02 * g;
+        t.torso[0] += Math.sin(time * 1.9) * 0.02 * g;
+        t.head[2] += Math.sin(time * 2.3 + 0.7) * 0.025 * g;
+        t.lHand[0] += Math.sin(time * 1.3) * 0.012 * g; t.lHand[1] += Math.sin(time * 1.7 + 1) * 0.01 * g;
+        t.rHand[0] += Math.sin(time * 1.1 + 2) * 0.012 * g; t.rHand[1] += Math.sin(time * 1.5 + 3) * 0.01 * g;
         // Shoulders lead spins; wind up the other way while loading an ollie.
         const mir = this.goofy ? -1 : 1;
         const lead = THREE.MathUtils.clamp(m.spinVel * 0.12, -0.6, 0.6) * (1 - g);
@@ -723,12 +733,14 @@ export class Rider {
         // and turns to look through the carve.
         t.head[1] += (lead * 0.6 + m.steer * 0.22 * g) * mir;
 
-        // External pushes from the root's acceleration (inertia).
+        // External pushes from the root's acceleration (inertia). Kept modest:
+        // he's strong, so he soaks up a landing in his legs rather than being
+        // thrown around by it.
         const e = this._ext;
-        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 5.0; e.hip[2] = -acc.z * 1.6;
-        e.torso[0] = -acc.z * 3.5; e.torso[1] = 0; e.torso[2] = acc.x * 3.5 - acc.y * 2.6;
-        e.head[0] = -acc.z * 2.5; e.head[1] = 0; e.head[2] = acc.x * 2.0 - acc.y * 2.2;
-        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.35; e[h][1] = -acc.y * 0.45; e[h][2] = -acc.z * 0.35; }
+        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 4.0; e.hip[2] = -acc.z * 1.6;
+        e.torso[0] = -acc.z * 2.0; e.torso[1] = 0; e.torso[2] = acc.x * 2.0 - acc.y * 1.4;
+        e.head[0] = -acc.z * 1.2; e.head[1] = 0; e.head[2] = acc.x * 1.0 - acc.y * 1.0;
+        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.2; e[h][1] = -acc.y * 0.25; e[h][2] = -acc.z * 0.2; }
 
         // Copy everything that isn't sprung straight through.
         for (const k in t) {
@@ -911,6 +923,20 @@ export class Rider {
             elbowCap.position.copy(elbow);
             glove.position.copy(hand);
             glove.quaternion.copy(fore.quaternion);
+            // Gripping hand turned onto the board (glove: fingers +y, palm -z).
+            const aimW = sideZ < 0 ? p.lHandAim * grabWeight : 0;
+            if (aimW > 0) {
+                const [fy, fz, fx] = [this._v[13], this._v[14], this._v[15]];
+                const bq = this.board.quaternion;
+                fy.set(p.lFingers[0], p.lFingers[1], p.lFingers[2]).applyQuaternion(bq).normalize();
+                fz.set(-p.lPalm[0], -p.lPalm[1], -p.lPalm[2]).applyQuaternion(bq);
+                fz.addScaledVector(fy, -fz.dot(fy)).normalize();
+                fx.crossVectors(fy, fz);
+                this._q.setFromRotationMatrix(this._m4.makeBasis(fx, fy, fz));
+                glove.quaternion.slerp(this._q, aimW);
+            }
+            const curl = sideZ < 0 ? p.lCurl * grabWeight : 0;
+            for (const f of glove.userData.fingers || []) f.rotation.x = -curl;
         }
     }
 }

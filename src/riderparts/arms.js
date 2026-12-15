@@ -180,10 +180,19 @@ export function buildArm(colors) {
     // Four fat padded fingers, curled toward the palm.
     const fingerGeo = paint(new THREE.CapsuleGeometry(0.0195, 0.05, 2, 7), gc);
     const lens = [0.95, 1.05, 1.0, 0.86];
+    // Each hangs off a knuckle pivot so a gripping hand can curl them further
+    // (glove.userData.fingers; rotate a pivot's x negative to close the hand).
+    const KNUCKLE = 0.112;
+    glove.userData.fingers = [];
     for (let i = 0; i < 4; i++) {
         const x = -0.0465 + i * 0.031;
-        const f = add(fingerGeo, x, 0.15 + (lens[i] - 1) * 0.02, -0.008, -0.35, 0, (i - 1.5) * -0.05);
+        const pivot = new THREE.Group();
+        pivot.position.set(x, KNUCKLE, -0.008);
+        glove.add(pivot);
+        const f = add(fingerGeo, 0, 0.15 + (lens[i] - 1) * 0.02 - KNUCKLE, 0, -0.35, 0, (i - 1.5) * -0.05);
+        glove.remove(f); pivot.add(f);
         f.scale.set(1, lens[i], 1.05);
+        glove.userData.fingers.push(pivot);
     }
     // Chunky thumb on the side, angled out and across the palm.
     add(paint(new THREE.CapsuleGeometry(0.023, 0.045, 2, 7), gc), 0.07, 0.08, -0.022, -0.5, 0, -0.55);
