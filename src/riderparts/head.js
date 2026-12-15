@@ -83,13 +83,14 @@ function stripeKnitTex(color, ribs) {
     return t;
 }
 
-// Goggle outline: superellipse rounded rectangle with a nose notch.
-const GW = 0.122, GH = 0.044, GN = 0.018;
+// Goggle outline: 90s style, a tall boxy rounded rectangle with a broad
+// arch cut out over the nose.
+const GW = 0.126, GH = 0.058, GN = 0.034;
 function goggleOutline(t, k = 1) {
     const c = Math.cos(t), s = Math.sin(t);
-    const x = GW * Math.sign(c) * Math.pow(Math.abs(c), 0.5);
-    let y = GH * Math.sign(s) * Math.pow(Math.abs(s), 0.5);
-    if (y < 0) y += GN * Math.exp(-((x / 0.032) ** 2));       // nose notch
+    const x = GW * Math.sign(c) * Math.pow(Math.abs(c), 0.42);
+    let y = GH * Math.sign(s) * Math.pow(Math.abs(s), 0.42);
+    if (y < 0) y += GN * Math.exp(-((x / 0.046) ** 2));       // nose arch
     return [x * k, y * k];
 }
 
@@ -224,26 +225,29 @@ export function buildHead(colors) {
     knitMat.map.repeat.set(4, 2);
     const cuffMat = lam(0xffffff, { map: stripeKnitTex(C.beanie, 16) });
     cuffMat.map.repeat.set(5, 1);
-    // Body: tall ribbed dome, only a little slouch.
-    const bodyPts = [[0.137, 0.075], [0.147, 0.115], [0.149, 0.155], [0.142, 0.195], [0.122, 0.232], [0.085, 0.256], [0.0, 0.266]]
-        .map(([r, y]) => new THREE.Vector2(r, y));
+    // Body: a snug ribbed dome that follows the skull (an ellipse sitting
+    // just over the hair), not a puffy tower.
+    const bodyPts = [];
+    for (let i = 0; i <= 8; i++) {
+        const u = i / 8, a = u * Math.PI / 2;
+        bodyPts.push(new THREE.Vector2(Math.max(0.0005, 0.143 * Math.cos(a)), 0.07 + 0.112 * Math.sin(a)));
+    }
     const bodyGeo = new THREE.LatheGeometry(bodyPts, 18, -Math.PI / 2, Math.PI * 2);
     {
         const p = bodyGeo.attributes.position;
         for (let i = 0; i < p.count; i++) {
             let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
             const h = THREE.MathUtils.clamp((y - 0.09) / 0.15, 0, 1);
-            const bulge = 1 + 0.08 * Math.sin(h * Math.PI) * (x < 0 ? 1.5 : 0.6);
+            const bulge = 1 + 0.025 * Math.sin(h * Math.PI) * (x < 0 ? 1.5 : 0.6);
             x *= bulge; z *= bulge * 0.94;
-            x -= 0.045 * h * h;                   // a little slouch toward the back
-            y -= 0.015 * h * h * h;
+            x -= 0.012 * h * h;                   // the faintest slouch toward the back
             p.setXYZ(i, x, y, z);
         }
         bodyGeo.computeVertexNormals();
     }
     beanie.add(new THREE.Mesh(bodyGeo, knitMat));
     // Snug brim band with the stripe, barely thicker than the crown.
-    const cuffPts = [[0.133, 0.03], [0.143, 0.032], [0.148, 0.045], [0.149, 0.075], [0.148, 0.1], [0.142, 0.108], [0.136, 0.104]]
+    const cuffPts = [[0.133, 0.03], [0.141, 0.032], [0.145, 0.045], [0.146, 0.072], [0.145, 0.094], [0.14, 0.1], [0.134, 0.097]]
         .map(([r, y]) => new THREE.Vector2(r, y));
     const cuffGeo = new THREE.LatheGeometry(cuffPts, 24, -Math.PI / 2, Math.PI * 2);
     cuffGeo.scale(1, 1, 0.94);
@@ -265,6 +269,7 @@ export function buildHead(colors) {
         tag.rotation.y = Math.PI / 2 - a;           // local +z (printed face) points outward
     }
     beanie.add(tag);
+    beanie.userData.lettering = [tagTex];          // flipped by Rider.setGoofy
     beanie.position.set(-0.004, 0.008, 0);
     beanie.rotation.z = 0.16;                       // tipped back: cuff high on the brow, low at the nape
     head.add(beanie);
@@ -284,8 +289,8 @@ export function buildHead(colors) {
         framePts.push(bend(x, y, GR));
     }
     const frameCurve = new THREE.CatmullRomCurve3(framePts, true, 'centripetal');
-    const frameMat = lam(0x1d1f24);
-    goggles.add(new THREE.Mesh(new THREE.TubeGeometry(frameCurve, 48, 0.0135, 6, true), frameMat));
+    const frameMat = lam(0xf1f0ea);                 // chunky white 90s frame
+    goggles.add(new THREE.Mesh(new THREE.TubeGeometry(frameCurve, 56, 0.016, 7, true), frameMat));
     // Foam backing: a second, softer tube behind the frame.
     const foamPts = framePts.map(p => new THREE.Vector3(p.x * 0.93, p.y, p.z * 0.93));
     goggles.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(foamPts, true, 'centripetal'), 36, 0.013, 4, true), lam(0x3a3d44)));
@@ -316,14 +321,15 @@ export function buildHead(colors) {
         g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         g.setIndex(idx);
         g.computeVertexNormals();
-        const gc = hex(C.goggle);
+        // Dark smoky plum lens with a silvery sheen across the top.
+        const gc = hex(C.lens ?? 0x3d2635);
         const lensTex = canvasTex(128, 64, (ctx, w, h) => {
             const gr = ctx.createLinearGradient(0, 0, 0, h);
-            gr.addColorStop(0, lerpC(gc, hex(0xff5a00), 0.55).getStyle());
-            gr.addColorStop(0.45, gc.getStyle());
-            gr.addColorStop(1, lerpC(gc, hex(0xfff8c0), 0.5).getStyle());
+            gr.addColorStop(0, lerpC(gc, hex(0xb9b6c4), 0.55).getStyle());
+            gr.addColorStop(0.4, gc.getStyle());
+            gr.addColorStop(1, lerpC(gc, hex(0x120a10), 0.4).getStyle());
             ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-            ctx.globalAlpha = 0.7; ctx.fillStyle = '#fffbe6';
+            ctx.globalAlpha = 0.35; ctx.fillStyle = '#e8e6f0';
             ctx.beginPath(); ctx.moveTo(w * 0.18, 0); ctx.lineTo(w * 0.32, 0); ctx.lineTo(w * 0.17, h); ctx.lineTo(w * 0.03, h); ctx.fill();
             ctx.globalAlpha = 0.45;
             ctx.beginPath(); ctx.moveTo(w * 0.38, 0); ctx.lineTo(w * 0.43, 0); ctx.lineTo(w * 0.28, h); ctx.lineTo(w * 0.23, h); ctx.fill();
@@ -331,26 +337,29 @@ export function buildHead(colors) {
             ctx.beginPath(); ctx.moveTo(w * 0.74, 0); ctx.lineTo(w * 0.8, 0); ctx.lineTo(w * 0.68, h); ctx.lineTo(w * 0.62, h); ctx.fill();
         });
         lensTex.wrapS = lensTex.wrapT = THREE.ClampToEdgeWrapping;
-        const lens = new THREE.Mesh(g, lam(0xffffff, { map: lensTex, emissive: lerpC(gc, hex(0x000000), 0.78) }));
+        const lens = new THREE.Mesh(g, lam(0xffffff, { map: lensTex, emissive: lerpC(gc, hex(0x000000), 0.7) }));
         goggles.add(lens);
     }
     // Strap: wide printed band round the back of the beanie, ending at the frame.
-    const strapTex = canvasTex(512, 32, (g, w, h) => {
-        g.fillStyle = '#141519'; g.fillRect(0, 0, w, h);
-        g.fillStyle = hex(C.goggle).getStyle(); g.fillRect(0, 2, w, 3); g.fillRect(0, h - 5, w, 3);
-        g.fillStyle = '#f4f4f4'; g.font = 'bold italic 17px Arial, sans-serif'; g.textBaseline = 'middle';
-        for (let x = 6; x < w; x += 128) g.fillText('BIG AIR', x, h / 2 + 1);
+    // Wide royal-blue woven strap with chunky white block lettering.
+    const strapTex = canvasTex(512, 40, (g, w, h) => {
+        g.fillStyle = '#2433a0'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#f4f4f4'; g.font = 'bold 30px "Arial Black", Impact, sans-serif'; g.textBaseline = 'middle';
+        for (let x = 8; x < w; x += 170) g.fillText('BIG AIR', x, h / 2 + 2);
+        g.fillStyle = 'rgba(0,0,0,0.18)';
+        for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);           // woven ridges
     });
     const SA = 0.86;                                // half-angle of the gap at the front
-    const strapGeo = new THREE.CylinderGeometry(GR + 0.002, GR + 0.002, 0.038, 28, 1, true, Math.PI / 2 + SA, Math.PI * 2 - 2 * SA);
+    const strapGeo = new THREE.CylinderGeometry(GR + 0.002, GR + 0.002, 0.05, 28, 1, true, Math.PI / 2 + SA, Math.PI * 2 - 2 * SA);
     strapGeo.scale(1, 1, 0.95);
     const strap = new THREE.Mesh(strapGeo, lam(0xffffff, { map: strapTex, side: THREE.DoubleSide }));
     strap.position.y = GY + 0.006;
     goggles.add(strap);
+    goggles.userData.lettering = [strapTex];       // flipped by Rider.setGoofy
     // Hinge clips where the strap meets the frame.
-    const clipGeo = new THREE.BoxGeometry(0.026, 0.05, 0.016);
+    const clipGeo = new THREE.BoxGeometry(0.026, 0.07, 0.018);
     for (const s of [-1, 1]) {
-        const clip = new THREE.Mesh(clipGeo, lam(0x2c2f36));
+        const clip = new THREE.Mesh(clipGeo, frameMat);
         const a = s * (GW / GR + 0.01);
         clip.position.set(Math.cos(a) * (GR + 0.003), GY + 0.004, Math.sin(a) * (GR + 0.003));
         clip.rotation.y = -a;

@@ -319,9 +319,17 @@ export class Player {
         // Right at a near-vertical face (the cliff edge) the sampled slope
         // is the rock face itself. Don't bend velocity down it; the next
         // step carries you past the edge and you fly off normally.
-        const n2 = groundNormal(nx, nz, groundY, this.normal);
+        const n2 = groundNormal(nx, nz, groundY, this._c);
         if (n2.y < 0.35 && !qp) { this.normal.set(0, 1, 0); return; }
+        // Over a sharp crest (a kicker lip with a steep back face) the snow
+        // falls away faster than the board can follow: fly off with the
+        // velocity we had instead of bending it down the far side.
         const keep = v.length();
+        if (!qp && keep > 4 && v.dot(n2) > keep * 0.2) {
+            this.leaveGround(false);
+            return;
+        }
+        this.normal.copy(n2);
         v.addScaledVector(n2, -v.dot(n2)).setLength(keep);
 
         // Keep the rider on the mountain.
@@ -461,6 +469,10 @@ export class Player {
     }
 
     land() {
+        // Still holding the grab key at touchdown = crash. Let go even a
+        // moment before and the hand has time to come off the board.
+        const heldGrab = this.grab.held;
+        const handOnBoard = Math.max(this.rider.pose.lGrab, this.rider.pose.rGrab) > 0.45;
         this.endGrab();
         const n = groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
         const v = this.vel;
@@ -476,7 +488,7 @@ export class Player {
         const cos = vtSpeed > 1e-3 ? f.dot(vt) / vtSpeed : 0;
         const misalign = Math.acos(Math.min(1, Math.abs(cos)));
         const switched = cos < 0;
-        const stillGrabbing = Math.max(this.rider.pose.lGrab, this.rider.pose.rGrab) > 0.45;
+        const stillGrabbing = heldGrab;
         const flipOff = Math.abs(wrapAngle(this.flip));
         const s = this.s;
 
@@ -507,7 +519,7 @@ export class Player {
                 this.startCrash('flat', vn, hurt);
                 return;
             }
-        } else if (vn > CLEAN_VN + tol || misalign > 25 * DEG || flipOff > 35 * DEG) {
+        } else if (vn > CLEAN_VN + tol || misalign > 25 * DEG || flipOff > 35 * DEG || handOnBoard) {
             quality = 'sketchy';
         }
 
@@ -1174,7 +1186,7 @@ export class Player {
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
             const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-            const leanTarget = this.state === 'ride' ? steer * Math.min(1, this.speed / 10) * 0.42 : 0;
+            const leanTarget = this.state === 'ride' ? steer * Math.min(1, this.speed / 10) * 0.5 : 0;
             this.lean += (leanTarget - this.lean) * Math.min(1, 6 * dt);
             const wob = this.wobble > 0 ? Math.sin(time * 22) * 0.12 * this.wobble : 0;
             const tilt = this._q2.setFromUnitVectors(UP, this.normal);
