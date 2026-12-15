@@ -482,6 +482,11 @@ export const POSES = {
 // space), with the board wherever board / boardRot put it, e.g. in the hands.
 const POSE_DEFAULTS = { free: 0, lFoot: [0, 0.07, -0.17], rFoot: [0, 0.07, 0.17], lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
     lElbow: [-0.2, -1, -0.5], rElbow: [-0.2, -1, 0.5],
+    // Left-hand grip shape (board space): with lHandAim at 1 the glove turns
+    // so the fingers point along lFingers and the palm faces lPalm, instead
+    // of just carrying on along the forearm. Lets a hand wrap round an edge.
+    // lCurl closes the left glove's fingers further from the knuckles (radians).
+    lHandAim: 0, lFingers: [0, 1, 0], lPalm: [1, 0, 0], lCurl: 0,
     // Ragdoll: when rag > 0.5 the torso / head / board orientations come from
     // these quaternions [x, y, z, w] instead of the Euler angles (see ragdoll.js).
     rag: 0, torsoQ: [0, 0, 0, 1], headQ: [0, 0, 0, 1], boardQ: [0, 0, 0, 1] };
@@ -609,6 +614,7 @@ export class Rider {
         // Scratch vectors.
         this._v = Array.from({ length: 16 }, () => new THREE.Vector3());
         this._q = new THREE.Quaternion();
+        this._m4 = new THREE.Matrix4();
         this._e = new THREE.Euler();
         this._m = new THREE.Matrix4();
         this.flail = 0;
@@ -911,6 +917,20 @@ export class Rider {
             elbowCap.position.copy(elbow);
             glove.position.copy(hand);
             glove.quaternion.copy(fore.quaternion);
+            // Gripping hand turned onto the board (glove: fingers +y, palm -z).
+            const aimW = sideZ < 0 ? p.lHandAim * grabWeight : 0;
+            if (aimW > 0) {
+                const [fy, fz, fx] = [this._v[13], this._v[14], this._v[15]];
+                const bq = this.board.quaternion;
+                fy.set(p.lFingers[0], p.lFingers[1], p.lFingers[2]).applyQuaternion(bq).normalize();
+                fz.set(-p.lPalm[0], -p.lPalm[1], -p.lPalm[2]).applyQuaternion(bq);
+                fz.addScaledVector(fy, -fz.dot(fy)).normalize();
+                fx.crossVectors(fy, fz);
+                this._q.setFromRotationMatrix(this._m4.makeBasis(fx, fy, fz));
+                glove.quaternion.slerp(this._q, aimW);
+            }
+            const curl = sideZ < 0 ? p.lCurl * grabWeight : 0;
+            for (const f of glove.userData.fingers || []) f.rotation.x = -curl;
         }
     }
 }

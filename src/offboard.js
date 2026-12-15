@@ -67,6 +67,14 @@ function grip(p, l, r) {
 // Waiting at the top: standing beside the board, stood up on its tail, a
 // hand resting on the nose. A bit of fidget so he's alive.
 const UPRIGHT = new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2);   // nose up, top toward the back foot
+// Hand on the nose, in board space (the kick lifts the tip 9 cm toward the
+// topsheet, +y, and the deck is set back 2 cm, so it ends near (0, 0.09, -0.83)).
+// Wrist relaxed behind the base, hand carrying on along the forearm (about
+// 15 degrees of bend), palm toward the board, fingers curled over the tip.
+// Tuned against the live rig: no part of the glove, cuff included, is in the
+// board; it sits about half a centimetre off it.
+const GRIP_PT = [-0.045, -0.053, -0.804], GRIP_FINGERS = [0.35, 0.44, -0.83], GRIP_PALM = [0.09, 0.86, 0.5];
+const GRIP_CURL = 2.3;
 export function readyPose(out, time) {
     const p = Object.assign(out, standingPose());
     const sway = Math.sin(time * 1.3);
@@ -75,7 +83,12 @@ export function readyPose(out, time) {
     p.torso[2] += Math.sin(time * 1.1) * 0.03;
     _q.copy(UPRIGHT).premultiply(_q2.setFromAxisAngle(X, sway * 0.04));
     placeBoard(p, _q, [0, 0, 0.78], _v.set(0.42, 0.02, -0.05));   // tail on the snow
-    grip(p, [0, 0.03, -0.66], null);
+    // Hand round the back of the nose, fingers over the tip (see GRIP_PT).
+    grip(p, GRIP_PT, null);
+    p.lHandAim = 1;
+    p.lCurl = GRIP_CURL;
+    set3(p.lFingers, GRIP_FINGERS[0], GRIP_FINGERS[1], GRIP_FINGERS[2]);
+    set3(p.lPalm, GRIP_PALM[0], GRIP_PALM[1], GRIP_PALM[2]);
     set3(p.rHand, -0.05, 0.95, 0.3);
     return p;
 }
@@ -94,7 +107,8 @@ export function mountPose(out, t, time) {
         q.copy(UPRIGHT);
         placeBoard(p, q, [0, 0.03, 0], at);
         p.board[0] = lerp(rest.x, p.board[0], k); p.board[1] = lerp(rest.y, p.board[1], k); p.board[2] = lerp(rest.z, p.board[2], k);
-        grip(p, [0, 0.03, lerp(-0.66, 0, k)], null);
+        grip(p, [lerp(GRIP_PT[0], 0, k), lerp(GRIP_PT[1], 0.03, k), lerp(GRIP_PT[2], 0, k)], null);
+        p.lHandAim = 1 - k; p.lCurl = GRIP_CURL * (1 - k);
         return p;
     }
     if (t < 0.85) {
