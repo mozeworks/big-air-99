@@ -223,6 +223,27 @@ function baseTexture() {
     return tex;
 }
 
+// Goofy copy of the base print: each piece (MOSELEY, the signature, the AIR
+// block) turned 180 degrees where it sits, so that in a goofy method, with
+// the board held nose-up, the lettering reads the right way round.
+function goofyBaseTexture(src) {
+    const from = src.image, W = from.width, H = from.height;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.drawImage(from, 0, 0);
+    const px = W / (2 * BOARD_HALF_LEN);
+    for (const [m0, m1] of [[0.1, 0.88], [0.93, 1.155], [1.155, 1.585]]) {
+        const x0 = Math.round(m0 * px), w = Math.round((m1 - m0) * px);
+        g.save();
+        g.translate(x0 + w, H); g.scale(-1, -1);                 // 180 degrees about the piece's centre
+        g.drawImage(from, x0, 0, w, H, 0, 0, w, H);
+        g.restore();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = 8;
+    return tex;
+}
+
 // Topsheet: Jackson Pollock style drip-and-splatter in red, yellow and
 // black, poured over a red ground (mostly red and black, yellow accents), with a black box up on the nose carrying the
 // name. Same canvas layout as the base: x runs nose -> tail.
@@ -365,7 +386,7 @@ export const POSES = {
     // to the heel edge just in front of the front foot, free arm straight up
     // to the sky. Knees track over the toes. Solved with tools/solve-pose.mjs.
     methodTweak: {
-        hip: [0.16, 0.86, 0], torso: [0, 0, 0.39], twist: 0.03, head: [0.15, -0.9, -0.3],
+        hip: [0.16, 0.86, 0], torso: [0, 0, 0.39], twist: 0.03, head: [0.15, 0.95, -0.35],   // spotting down the hill
         board: [-0.71, 0.97, -0.24], boardRot: [1.21, -0.2, -1.61],
         lHand: [0, 0.7, -0.2], rHand: [-0.04, 1.86, 0.19],
         lGrab: 1, grabPt: [-0.13, 0.04, -0.38], knee: [1, 0.15, 0], kneeBoard: 1,
@@ -524,10 +545,12 @@ export class Rider {
 
         // Board + bindings + boots: rigid group that the pose moves around.
         this.board = new THREE.Group();
-        this.baseTex = baseTexture();
+        this.baseTexRegular = this.baseTex = baseTexture();
+        this.baseTexGoofy = goofyBaseTexture(this.baseTex);
         this.topTex = topTexture();
         const deck = new THREE.Mesh(boardGeometry(), [new THREE.MeshLambertMaterial({ map: this.topTex }), new THREE.MeshLambertMaterial({ map: this.baseTex })]);
         this.board.add(deck);
+        this.deck = deck;
         // Bindings, built in the boot's frame and placed exactly where the
         // boots sit, so they line up with the feet.
         this.highbacks = [];
@@ -752,7 +775,11 @@ export class Rider {
     setGoofy(goofy) {
         this.goofy = goofy;
         this.rig.scale.x = goofy ? -1 : 1;
-        // Un-mirror the base print (it's mapped across the board's width).
+        // Goofy gets its own base print (pieces turned to read in a goofy
+        // method), then un-mirror the prints (mapped across the board's width).
+        this.baseTex = goofy ? this.baseTexGoofy : this.baseTexRegular;
+        this.deck.material[1].map = this.baseTex;
+        this.deck.material[1].needsUpdate = true;
         for (const t of [this.baseTex, this.topTex]) {
             t.repeat.y = goofy ? -1 : 1;
             t.offset.y = goofy ? 1 : 0;
