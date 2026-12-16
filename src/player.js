@@ -44,8 +44,8 @@ const DEG = Math.PI / 180;
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const GRAB_KEYS = ['method', 'indy', 'tail', 'stiffy'];
-const GRAB_NAMES = { method: 'Method', indy: 'Indy', tail: 'Tail Grab', stiffy: 'Stiffy' };
+const GRAB_KEYS = ['method', 'indy', 'tail', 'shifty'];
+const GRAB_NAMES = { method: 'Method', indy: 'Indy', tail: 'Tail Grab', shifty: 'Shifty' };
 // Bears off-trail: seconds of grace, then chance per second.
 const BEAR_GRACE = 2, BEAR_RATE = 0.12;
 // It grabs you: mash Space to fill the meter and break free. Each press adds

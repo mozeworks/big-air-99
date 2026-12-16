@@ -485,23 +485,31 @@ export const POSES = {
         kneeSplay: [-1, -0.26],
         rElbow: [-0.15, -0.43, 0.15],
     },
-    // Stiffy (reference: 90s rider in pink and neon yellow): both legs locked
-    // straight out in front, heels pushing down and the toe edge pulled up
-    // toward the chest, so the board rolls up on edge, base out, nose high.
-    // Front hand on the toe edge by the front binding, back arm flung up and
-    // back to counter. Solved with tools/solve-pose.mjs.
-    stiffyGrab: {
-        hip: [0.02, 0.98, 0], torso: [-0.3, 0, -0.59], twist: -0.2, head: [0, 0.4, 0.25],
-        board: [0.65, 0.8, -0.68], boardRot: [0.49, 0.39, 0.81],
-        lHand: [0.6, 0.9, -0.5], rHand: [0.41, 1.99, 0.26],
-        lGrab: 1, grabPt: [0.13, 0.04, -0.1], knee: [1, 0.2, 0], kneeBoard: 1, lElbow: [0.6, -0.4, -0.7],
+    // Shifty (replaced the stiffy on L, 2026-12-15; reference: 90s rider
+    // shot from behind): no hands on the board. The board twists one way
+    // under him while the upper body counter-rotates the other, back up the
+    // hill; front leg boned out, back knee bent, arms out counterbalancing.
+    shiftyGrab: {
+        hip: [-0.073, 0.897, 0.1], torso: [-0.09, 0.69, -0.56], twist: -0.04, head: [0, 0.3, -0.3],
+        board: [-0.259, 0.052, -0.121], boardRot: [-0.116, 0.5, -0.252],
+        lHand: [0.375, 0.895, -0.065], rHand: [-0.038, 0.958, 0.42],
+        knee: [1, 0.35, 0], kneeBoard: 1,
+        lElbow: [-0.6, -0.7, -0.7],
+        rElbow: [-0.6, -0.7, 0.7],
     },
-    // Held: legs locked dead straight, board yanked further up on edge.
-    stiffyTweak: {
-        hip: [0.02, 0.98, 0], torso: [-0.21, 0, -0.57], twist: -0.16, head: [0, 0.4, 0.25],
-        board: [0.72, 0.87, -0.68], boardRot: [0.66, 0.29, 1.12],
-        lHand: [0.6, 0.9, -0.5], rHand: [0.48, 1.98, 0.24],
-        lGrab: 1, grabPt: [0.13, 0.04, -0.1], knee: [1, 0.2, 0], kneeBoard: 1, lElbow: [0.6, -0.4, -0.7],
+    // Held: board shifted round about 90° from the body, chest twisted back
+    // the other way, front leg locked straight, nose dipped.
+    shiftyTweak: {
+        hip: [-0.156, 0.879, -0.227], torso: [0.07, -0.29, -0.15], twist: -0.45, head: [-0.09, 0.82, -0.54],
+        board: [0.08, -0.03, -0.22], boardRot: [-0.73, 0.52, 0.4],
+        lHand: [1.62, 0.06, 0.18], rHand: [-0.88, 1.43, 0.8],
+        knee: [1.5, -0.26, -0.16], kneeBoard: 0.93,
+        grabPt: [-0.34, -0.19, -0.12],
+        kneeSplay: [0.07, 0.39],
+        lElbow: [-0.39, -0.47, -0.21],
+        lFingers: [-0.02, 0.48, 0],
+        lPalm: [0.56, 0.13, -0.1],
+        lCurl: 0.83,
     },
     // Balled up for flips.
     flipTuck: {
@@ -550,7 +558,7 @@ export const GRABS = {
     method: ['methodGrab', 'methodTweak'],
     indy: ['indyGrab', 'indyTweak'],
     tail: ['tailGrab', 'tailTweak'],
-    stiffy: ['stiffyGrab', 'stiffyTweak'],
+    shifty: ['shiftyGrab', 'shiftyTweak'],
 };
 
 export function clonePose(p) {
