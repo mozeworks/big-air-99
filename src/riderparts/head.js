@@ -1,6 +1,6 @@
 // Chunky cartoon head for the rider: big skull with a square stubbly jaw,
 // nose, ears, smirk, shaggy grunge hair, a slouchy knit beanie with a fold-up
-// cuff and tag, big 2000s goggles with a fat frame and a printed strap, and a
+// cuff and tag, big 2000s goggles with a fat black frame and a printed strap, and a
 // thick neck with a fleece gaiter.
 //
 // buildHead(colors) -> { head, beanie, goggles, neck }
@@ -289,7 +289,7 @@ export function buildHead(colors) {
         framePts.push(bend(x, y, GR));
     }
     const frameCurve = new THREE.CatmullRomCurve3(framePts, true, 'centripetal');
-    const frameMat = lam(0xf1f0ea);                 // chunky white 90s frame
+    const frameMat = lam(0x151618);                 // chunky black frame
     goggles.add(new THREE.Mesh(new THREE.TubeGeometry(frameCurve, 56, 0.016, 7, true), frameMat));
     // Foam backing: a second, softer tube behind the frame.
     const foamPts = framePts.map(p => new THREE.Vector3(p.x * 0.93, p.y, p.z * 0.93));
@@ -322,12 +322,16 @@ export function buildHead(colors) {
         g.setIndex(idx);
         g.computeVertexNormals();
         // Dark smoky plum lens with a silvery sheen across the top.
-        const gc = hex(C.lens ?? 0x3d2635);
+        const gc = hex(C.lens ?? 0x4a2470);              // deep purple: the lens's dark glow
         const lensTex = canvasTex(128, 64, (ctx, w, h) => {
+            // Purple-to-gold iridescent mirror: violet up top, running
+            // through magenta into gold at the bottom.
             const gr = ctx.createLinearGradient(0, 0, 0, h);
-            gr.addColorStop(0, lerpC(gc, hex(0xb9b6c4), 0.55).getStyle());
-            gr.addColorStop(0.4, gc.getStyle());
-            gr.addColorStop(1, lerpC(gc, hex(0x120a10), 0.4).getStyle());
+            gr.addColorStop(0, '#b9a3e8');
+            gr.addColorStop(0.3, '#6b2fb0');
+            gr.addColorStop(0.58, '#a3407e');
+            gr.addColorStop(0.8, '#e0a32c');
+            gr.addColorStop(1, '#f3cf5a');
             ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
             ctx.globalAlpha = 0.35; ctx.fillStyle = '#e8e6f0';
             ctx.beginPath(); ctx.moveTo(w * 0.18, 0); ctx.lineTo(w * 0.32, 0); ctx.lineTo(w * 0.17, h); ctx.lineTo(w * 0.03, h); ctx.fill();
@@ -341,12 +345,12 @@ export function buildHead(colors) {
         goggles.add(lens);
     }
     // Strap: wide printed band round the back of the beanie, ending at the frame.
-    // Wide royal-blue woven strap with chunky white block lettering.
+    // Wide black woven strap with chunky white block lettering.
     const strapTex = canvasTex(512, 40, (g, w, h) => {
-        g.fillStyle = '#2433a0'; g.fillRect(0, 0, w, h);
+        g.fillStyle = '#141416'; g.fillRect(0, 0, w, h);
         g.fillStyle = '#f4f4f4'; g.font = 'bold 30px "Arial Black", Impact, sans-serif'; g.textBaseline = 'middle';
         for (let x = 8; x < w; x += 170) g.fillText('BIG AIR', x, h / 2 + 2);
-        g.fillStyle = 'rgba(0,0,0,0.18)';
+        g.fillStyle = 'rgba(255,255,255,0.05)';
         for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1);           // woven ridges
     });
     const SA = 0.86;                                // half-angle of the gap at the front
