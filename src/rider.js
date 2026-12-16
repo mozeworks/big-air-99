@@ -18,6 +18,12 @@ const HEAD_UP = 0.16;   // head centre above the neck point (the head is big now
 const UP = new THREE.Vector3(0, 1, 0);
 const THIGH = 0.46, SHIN = 0.46, UPPER_ARM = 0.33, FOREARM = 0.32, SPINE = 0.52;
 const STANCE = 0.27;
+// Strapped in, a knee can bend this far at most and the shin can tilt this
+// far off the board (the binding holds the foot flat, so the ankle stops it).
+// Measured from the back leg of the full indy tweak, about as deep as a
+// rider's knee ever really goes.
+const KNEE_MAX_BEND = 110 * Math.PI / 180, SHIN_MAX_TILT = 40 * Math.PI / 180;
+const HIP_AZ = [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2];
 // Binding angles, front / back (both positive: toes turned toward the nose,
 // which is -z). Rotating about +y by a positive angle swings the toes (+x)
 // toward -z.
@@ -339,46 +345,52 @@ function topTexture() {
 
 // --------------------------------------------------------------- poses
 // v3 arrays are [x, y, z]; rotations are Euler [x, y, z] radians.
+// Indy grip (back hand clamps the toe edge): thumb pressed on the topsheet
+// just inside the edge, knuckles round the outside, fingers curled under
+// onto the base. Found with a search in tools/grab-studio.html.
+const INDY_GRIP = { rHandAim: 1, rFingers: [0.06, -1.05, -0.06], rPalm: [-1.05, -0.04, 0.63], rCurl: 1.06, rGrabPt: [0.158, 0.112, 0.1] };
+
 export const POSES = {
     // Athletic stance, strong and loaded: sat down into the board with the
     // knees properly bent over the toes (hips a touch toward the tail), chest
     // up and proud, chin up, arms up and working out in front of the body
     // with the elbows bent and out, like he's ready to take a hit.
     ride: {
-        hip: [0.03, 0.84, 0.05], torso: [0, 0.3, 0.02], head: [0, 0.95, 0.08],
+        hip: [-0.003, 0.906, 0.05], torso: [0, 0.3, 0.02], head: [0, 0.95, 0.08],
         board: [0, 0, 0], boardRot: [0, 0, 0],
         lHand: [0.34, 1.08, -0.46], rHand: [0.24, 1.0, 0.46],
         lElbow: [-0.6, -0.7, -0.7], rElbow: [-0.6, -0.7, 0.7],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.2, -0.45],
     },
-    // Loading an ollie: sink, but stay off the snow.
+    // Loading an ollie: sink, but stay off the snow. Hips sit back toward
+    // the heels to get low: the bindings stop the shins tilting further.
     crouch: {
-        hip: [0.07, 0.72, 0.04], torso: [0, 0.3, -0.36], head: [0, 0.9, -0.05],
+        hip: [-0.12, 0.82, 0.04], torso: [0, 0.3, -0.36], head: [0, 0.9, -0.05],
         board: [0, 0, 0], boardRot: [0, 0, 0],
         lHand: [0.36, 0.7, -0.4], rHand: [0.3, 0.66, 0.4],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.15, -0.35],
     },
     tuck: {
-        hip: [0.06, 0.72, 0.03], torso: [0, 0.75, -0.48], head: [0, 1.05, 0.05],
+        hip: [-0.031, 0.901, 0.03], torso: [0, 0.75, -0.48], head: [0, 1.05, 0.05],
         board: [0, 0, 0], boardRot: [0, 0, 0],
         lHand: [0.34, 0.74, -0.46], rHand: [0.34, 0.72, -0.22],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.2, -0.2], kneeSplay: [-0.1, -0.3],
     },
     brake: {
-        hip: [-0.08, 0.8, 0.03], torso: [0, 0.1, 0.22], head: [0, 0.9, -0.2],
+        hip: [-0.108, 0.833, 0.03], torso: [0, 0.1, 0.22], head: [0, 0.9, -0.2],
         board: [0, 0, 0], boardRot: [0, 0, 0],
         lHand: [0.05, 0.95, -0.5], rHand: [0.0, 0.9, 0.5],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.15, -0.35],
     },
     air: {
-        hip: [0.02, 0.70, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
+        hip: [-0.128, 0.81, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
         board: [0, 0.05, 0], boardRot: [0, 0, 0],
         lHand: [0.1, 1.08, -0.72], rHand: [0.05, 1.02, 0.72],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.45, 0],
     },
     // Hand on the heel edge, knees up, board starting to come up behind.
     methodGrab: {
-        hip: [0.1, 0.84, 0], torso: [0, 0.25, 0.15], head: [0, 0.9, -0.55],
+        hip: [0.035, 1.077, 0.137], torso: [-0.438, 0.302, 0.689], twist: 0.378, head: [0, 0.9, -0.55],
         board: [-0.22, 0.5, 0], boardRot: [0.08, 0, -0.75],
         lHand: [0, 0.7, -0.2], rHand: [-0.05, 1.6, 0.6],
         lGrab: 1, grabPt: [-0.13, 0.04, -0.08], knee: [1, -0.2, 0],
@@ -405,10 +417,12 @@ export const POSES = {
     // OUTSIDE the back leg, front arm out over the nose. Knees stay above the
     // deck and clear of the chest. Hand-posed in the ?pose viewer.
     indyGrab: {
-        hip: [0.02, 0.86, 0], torso: [0.25, 0, -0.6], twist: 0.4, head: [0, 0.3, -0.3],
+        hip: [-0.293, 0.987, 0.013], torso: [0.25, 0, -0.739], twist: 0.433, head: [0, 0.3, -0.3],
         board: [0.15, 0.5, 0.08], boardRot: [0.1, 0, 0.25],
-        lHand: [0.35, 1.35, -0.75], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0.6, -0.2], rElbow: [0.3, -0.5, 1],
+        lHand: [0, 1.04, -0.54], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [0.86, 0.3, -0.01], kneeBoard: 1, kneeSplay: [-0.17, -0.22], rElbow: [0.3, -0.5, 1],
+        ...INDY_GRIP,
+        lElbow: [0.03, -0.6, -0.08],
     },
     // Held: front leg boned out straight (~94%), pushing the board down and
     // out below him (nose ~6° down), back knee still bent with the arm around
@@ -416,10 +430,15 @@ export const POSES = {
     // the grab hand; front arm lifts. Found with a search in the ?pose viewer
     // against the live rig (hand on board, knees clear of deck and chest).
     indyTweak: {
-        hip: [0.02, 0.86, 0], torso: [0.42, 0, -0.76], twist: 0.88, head: [0, 0.3, -0.3],
+        hip: [-0.135, 0.842, 0.027], torso: [0.307, 0.083, -0.799], twist: 0.925, head: [0, 0.3, -0.3],
         board: [0.61, 0.4, -0.18], boardRot: [-0.1, -0.16, 0.65],
-        lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0.13, 0.04, 0.17], knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0.6, -0.2], rElbow: [0.3, -0.5, 1],
+        lHand: [0.22, 1.68, 0.01], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [1.48, 0.31, -0.32], kneeBoard: 1, kneeSplay: [-0.36, -0.08], rElbow: [0.3, -0.5, 1],
+        ...INDY_GRIP,
+        lElbow: [-0.03, -0.99, -0.53],
+        lFingers: [-0.03, 0.44, 0],
+        lPalm: [0.62, 0, 0],
+        lHandAim: 1,
     },
     // Tail grab (replaced the stalefish on K, 2026-12-05): back hand clamps
     // the very tip of the tail, thumb on top and fingers under (the grab point
@@ -428,7 +447,7 @@ export const POSES = {
     // reach it, front arm out over the nose. Posed against the live rig in
     // the ?pose viewer (hand on the tail, knees clear of deck, chest and arm).
     tailGrab: {
-        hip: [0.02, 0.86, 0], torso: [0.5, 0, -0.43], twist: -0.01, head: [0, 0.3, -0.3],
+        hip: [-0.121, 0.891, -0.015], torso: [0.66, 0.033, -0.441], twist: 0.041, head: [0, 0.3, -0.3],
         board: [0.37, 0.43, 0.01], boardRot: [-0.12, -0.14, -0.1],
         lHand: [0.3, 1.5, -0.75], rHand: [0.3, 0.6, 0.1],
         rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
@@ -436,7 +455,7 @@ export const POSES = {
     // Held: the board twists ~45° back (tail swung behind him, nose out in
     // front), not cranked further; front arm lifts a little.
     tailTweak: {
-        hip: [0.02, 0.86, 0], torso: [0.66, 0, -0.29], twist: -0.25, head: [0, 0.3, -0.3],
+        hip: [-0.127, 0.939, -0.067], torso: [0.751, -0.075, -0.274], twist: -0.234, head: [0, 0.3, -0.3],
         board: [0.27, 0.46, 0.27], boardRot: [-0.21, -0.76, -0.31],
         lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
         rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
@@ -461,14 +480,14 @@ export const POSES = {
     },
     // Balled up for flips.
     flipTuck: {
-        hip: [0.04, 0.72, 0], torso: [0, 0.2, -0.5], head: [0, 0.8, -0.4],
+        hip: [-0.175, 0.976, 0], torso: [0, 0.2, -0.5], head: [0, 0.8, -0.4],
         board: [0, 0.32, 0], boardRot: [0, 0, 0],
         lHand: [0.4, 0.8, -0.3], rHand: [0.4, 0.8, 0.3],
         knee: [1, 0.6, 0],
     },
     // Locked in on a rail: arms out for balance.
     slide: {
-        hip: [0.02, 0.76, 0], torso: [0, 0.6, -0.15], head: [0, 1.1, -0.2],
+        hip: [-0.054, 0.848, 0], torso: [0, 0.6, -0.15], head: [0, 1.1, -0.2],
         board: [0, 0, 0], boardRot: [0, 0, 0],
         lHand: [0.1, 1.15, -0.85], rHand: [0.1, 1.15, 0.85],
         knee: [1, 0.35, 0],
@@ -486,11 +505,14 @@ export const POSES = {
 // space), with the board wherever board / boardRot put it, e.g. in the hands.
 const POSE_DEFAULTS = { free: 0, lFoot: [0, 0.07, -0.17], rFoot: [0, 0.07, 0.17], lGrab: 0, grabPt: [-0.13, 0.05, -0.1], rGrab: 0, rGrabPt: [0.13, 0.04, 0.05], twist: 0, kneeLocal: 0, kneeBoard: 0, kneeSplay: [0, 0],
     lElbow: [-0.2, -1, -0.5], rElbow: [-0.2, -1, 0.5],
-    // Left-hand grip shape (board space): with lHandAim at 1 the glove turns
-    // so the fingers point along lFingers and the palm faces lPalm, instead
-    // of just carrying on along the forearm. Lets a hand wrap round an edge.
-    // lCurl closes the left glove's fingers further from the knuckles (radians).
+    // Left-hand shape: with lHandAim at 1 the glove turns so the fingers
+    // point along lFingers and the palm faces lPalm, instead of just carrying
+    // on along the forearm. Board space while grabbing (lets a hand wrap round
+    // an edge), torso space when the hand is free (x forward, y up the spine,
+    // z toward the back foot). lCurl closes the fingers from the knuckles (radians).
     lHandAim: 0, lFingers: [0, 1, 0], lPalm: [1, 0, 0], lCurl: 0,
+    // Same for the right (back) hand.
+    rHandAim: 0, rFingers: [0, 1, 0], rPalm: [1, 0, 0], rCurl: 0,
     // Ragdoll: when rag > 0.5 the torso / head / board orientations come from
     // these quaternions [x, y, z, w] instead of the Euler angles (see ragdoll.js).
     rag: 0, torsoQ: [0, 0, 0, 1], headQ: [0, 0, 0, 1], boardQ: [0, 0, 0, 1] };
@@ -590,6 +612,10 @@ export class Rider {
         this.boots = [LL.boot, RL.boot];
         this.rig.add(...this.boots);
         this.lGlove = LA.glove; this.rGlove = RA.glove;
+        // Both arms share one glove model, built as a left hand (thumb on
+        // +x). Mirror the right one so it's a real right hand with its thumb
+        // on the other side. (Goofy mirrors the whole rig, which swaps them.)
+        this.rGlove.scale.x = -1;
         this.rig.add(this.lGlove, this.rGlove);
 
         // Torso: three segments so the spine can bend and twist. The pelvis
@@ -651,6 +677,7 @@ export class Rider {
         const p = this.pose, s = this._shown, m = this.motion;
         let dt = this._lastT === null ? 0 : time - this._lastT;
         this._lastT = time;
+        this._dt = dt;
         const root = this.root;
         root.updateMatrixWorld();
         const pos = root.position;
@@ -812,6 +839,89 @@ export class Rider {
         blendPose(this.pose, this.pose, target, 1 - Math.exp(-rate * dt));
     }
 
+    // Knee direction for one leg: in root space, or (kneeLocal = 1) relative
+    // to the pelvis, so knees still point over the toes when the body twists,
+    // or (kneeBoard = 1) along the board's toe edge: the feet are strapped in,
+    // so knees track over the toes however the board is cranked. kneeSplay
+    // [front, back] spreads a knee along the board (front knee toward the
+    // nose, back knee toward the tail) so a deep tuck folds the chest down
+    // between them instead of through them.
+    _legPole(p, tq, sideZ, out) {
+        const t = this._v[14], bq = this.board.quaternion;
+        out.set(p.knee[0], p.knee[1], p.knee[2]).normalize();
+        if (p.kneeLocal > 0) out.lerp(t.copy(out).applyQuaternion(tq), p.kneeLocal).normalize();
+        if (p.kneeBoard > 0) out.lerp(t.set(p.knee[0], p.knee[1], p.knee[2]).normalize().applyQuaternion(bq), p.kneeBoard).normalize();
+        const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
+        if (spl) out.add(t.set(0, 0, sideZ * spl).applyQuaternion(bq)).normalize();
+        return out;
+    }
+
+    // How a strapped-in leg sits with the hips at `hip`: knee bend and how
+    // far the shin tilts off the board (the boot and binding hold the foot
+    // flat, so the ankle can only flex so far).
+    _legLimits(p, hip, pq, tq, sideZ) {
+        const [j, foot, knee, end, pole, a, b, up] = this._lv || (this._lv = Array.from({ length: 8 }, () => new THREE.Vector3()));
+        j.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
+        foot.set(ANKLE_X, 0.11 + BIND_LIFT[sideZ < 0 ? 0 : 1], STANCE * sideZ).applyMatrix4(this.board.matrix);
+        solveIK(j, foot, THIGH, SHIN, this._legPole(p, tq, sideZ, pole), knee, end);
+        a.subVectors(j, knee).normalize();
+        b.subVectors(end, knee).normalize();
+        const bend = Math.PI - Math.acos(THREE.MathUtils.clamp(a.dot(b), -1, 1));
+        up.set(0, 1, 0).applyQuaternion(this.board.quaternion);
+        const tilt = Math.acos(THREE.MathUtils.clamp(-b.dot(up), -1, 1));
+        return bend <= KNEE_MAX_BEND && tilt <= SHIN_MAX_TILT;
+    }
+
+    // Move the hips the shortest way that keeps both knees within
+    // KNEE_MAX_BEND and both shins within SHIN_MAX_TILT. In bindings a deep
+    // squat comes from sitting back toward the heel edge (shins stay fairly
+    // upright), so the moves tried run from straight off the board to nearly
+    // straight back, and also toward the nose or tail for a leg leaning along
+    // the board. Returns the move (rig space) in `out`, zero if none needed.
+    _limitHips(p, hip, pq, tq, out) {
+        out.set(0, 0, 0);
+        const ok = h => this._legLimits(p, h, pq, tq, -1) && this._legLimits(p, h, pq, tq, 1);
+        if (ok(hip)) return out;
+        const bq = this.board.quaternion;
+        const up = this._hu || (this._hu = new THREE.Vector3()), side = this._hs || (this._hs = new THREE.Vector3());
+        const dir = this._hd || (this._hd = new THREE.Vector3()), h = this._hh || (this._hh = new THREE.Vector3());
+        up.set(0, 1, 0).applyQuaternion(bq);
+        let bestD = Infinity;
+        const tryDir = () => {
+            let lo = 0, hi = Math.min(bestD, 0.7);
+            if (!ok(h.copy(hip).addScaledVector(dir, hi))) return;
+            for (let i = 0; i < 12; i++) {
+                const mid = (lo + hi) / 2;
+                if (ok(h.copy(hip).addScaledVector(dir, mid))) hi = mid; else lo = mid;
+            }
+            if (hi < bestD) { bestD = hi; out.copy(dir); }
+        };
+        dir.copy(up); tryDir();
+        // Azimuths around the board normal: back (heel), back toward the
+        // nose / tail, and straight toward the nose / tail.
+        for (const az of HIP_AZ) {
+            side.set(-Math.cos(az), 0, Math.sin(az)).applyQuaternion(bq);
+            for (let k = 1; k <= 6; k++) {
+                const a = k / 6 * 1.4;   // tilt from straight up, to ~80°
+                dir.copy(up).multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+                tryDir();
+            }
+        }
+        if (bestD === Infinity) { bestD = 0.7; out.copy(up); }
+        return out.multiplyScalar(bestD);
+    }
+
+    // Glove orientation with the fingers along `fing` and the palm facing
+    // `palm`, both given in the frame `frameQ` (board or torso).
+    _handBasis(fing, palm, frameQ, out) {
+        const [fy, fz, fx] = [this._v[13], this._v[14], this._v[15]];
+        fy.set(fing[0], fing[1], fing[2]).applyQuaternion(frameQ).normalize();
+        fz.set(-palm[0], -palm[1], -palm[2]).applyQuaternion(frameQ);
+        fz.addScaledVector(fy, -fz.dot(fy)).normalize();
+        fx.crossVectors(fy, fz);
+        return out.setFromRotationMatrix(this._m4.makeBasis(fx, fy, fz));
+    }
+
     update(time = 0) {
         const p = this._secondary(time);
         const [hip, foot, knee, jEnd, sh, elbow, hand, tgt, tmp, pole, neck, grabW, side] = this._v;
@@ -825,7 +935,6 @@ export class Rider {
 
         // Torso frame.
         hip.set(p.hip[0], p.hip[1], p.hip[2]);
-        this.torso.position.copy(hip);
         if (rag) this.torso.quaternion.set(p.torsoQ[0], p.torsoQ[1], p.torsoQ[2], p.torsoQ[3]).normalize();
         else {
             this._e.set(p.torso[0], p.torso[1], p.torso[2], 'YZX');
@@ -836,28 +945,32 @@ export class Rider {
         const tq = this.torso.quaternion;
         // Lower segments follow the chest only part of the way.
         const I = this._qI || (this._qI = new THREE.Quaternion());
-        this.waist.position.copy(hip);
         this.waist.quaternion.copy(I).slerp(tq, rag ? 1 : 0.7);
-        this.pelvisG.position.copy(hip);
         this.pelvisG.quaternion.copy(I).slerp(tq, rag ? 1 : 0.4);
         const pq = this.pelvisG.quaternion;
+        // Strapped in, the knees can only bend so far: lift the hips off the
+        // board until both legs are within the limits (see limitHips).
+        // The move eases in over a few frames when time runs on, so a change
+        // in which way is shortest can't pop the body; snaps when settled.
+        const hipGoal = this._hipGoal || (this._hipGoal = new THREE.Vector3());
+        const hipOff = this._hipOff || (this._hipOff = new THREE.Vector3());
+        if (!rag && p.free < 0.5) this._limitHips(p, hip, pq, tq, hipGoal);
+        else hipGoal.set(0, 0, 0);
+        const sdt = this._dt;
+        if (sdt > 0 && sdt < 0.25) hipOff.lerp(hipGoal, 1 - Math.exp(-sdt / 0.06));
+        else hipOff.copy(hipGoal);
+        hip.add(hipOff);
+        this.hipLift = hipOff.length();
+        this.torso.position.copy(hip);
+        this.waist.position.copy(hip);
+        this.pelvisG.position.copy(hip);
 
         // Legs: hip joints -> ankles on the bindings.
         // Knee direction: in root space, or (kneeLocal = 1) relative to the
         // pelvis, so knees still point over the toes when the body twists.
-        pole.set(p.knee[0], p.knee[1], p.knee[2]).normalize();
-        if (p.kneeLocal > 0) pole.lerp(tmp.copy(pole).applyQuaternion(tq), p.kneeLocal).normalize();
-        // Or (kneeBoard = 1) along the board's toe edge: the feet are strapped
-        // in, so knees track over the toes however the board is cranked.
-        if (p.kneeBoard > 0) pole.lerp(tmp.set(p.knee[0], p.knee[1], p.knee[2]).normalize().applyQuaternion(this.board.quaternion), p.kneeBoard).normalize();
-        // kneeSplay [front, back] spreads a knee along the board (front knee
-        // toward the nose, back knee toward the tail) so a deep tuck folds the
-        // chest down between them instead of through them.
         const legPole = this._v[13];
         for (const [sideZ, thigh, shin, kneeCap] of [[-1, this.parts.lThigh, this.parts.lShin, this.lKnee], [1, this.parts.rThigh, this.parts.rShin, this.rKnee]]) {
-            legPole.copy(pole);
-            const spl = p.kneeSplay[sideZ < 0 ? 0 : 1];
-            if (spl) legPole.add(tmp.set(0, 0, sideZ * spl).applyQuaternion(this.board.quaternion)).normalize();
+            this._legPole(p, tq, sideZ, legPole);
             const j = tmp.set(0, -0.02, 0.11 * sideZ).applyQuaternion(pq).add(hip);
             foot.set(ANKLE_X, 0.11 + BIND_LIFT[sideZ < 0 ? 0 : 1], STANCE * sideZ).applyMatrix4(this.board.matrix);
             const boot = this.boots[sideZ < 0 ? 0 : 1], by = sideZ < 0 ? FRONT_ANGLE : BACK_ANGLE;
@@ -923,19 +1036,18 @@ export class Rider {
             elbowCap.position.copy(elbow);
             glove.position.copy(hand);
             glove.quaternion.copy(fore.quaternion);
-            // Gripping hand turned onto the board (glove: fingers +y, palm -z).
-            const aimW = sideZ < 0 ? p.lHandAim * grabWeight : 0;
+            // Hand shape (glove: fingers +y, palm -z). With HandAim on, the
+            // glove turns so the fingers point along Fingers and the palm faces
+            // Palm: in board space on a grabbing hand (so it can wrap round an
+            // edge), in body (torso) space on a free hand, blended by the grab.
+            const L = sideZ < 0, aimW = L ? p.lHandAim : p.rHandAim;
             if (aimW > 0) {
-                const [fy, fz, fx] = [this._v[13], this._v[14], this._v[15]];
-                const bq = this.board.quaternion;
-                fy.set(p.lFingers[0], p.lFingers[1], p.lFingers[2]).applyQuaternion(bq).normalize();
-                fz.set(-p.lPalm[0], -p.lPalm[1], -p.lPalm[2]).applyQuaternion(bq);
-                fz.addScaledVector(fy, -fz.dot(fy)).normalize();
-                fx.crossVectors(fy, fz);
-                this._q.setFromRotationMatrix(this._m4.makeBasis(fx, fy, fz));
-                glove.quaternion.slerp(this._q, aimW);
+                const fing = L ? p.lFingers : p.rFingers, palm = L ? p.lPalm : p.rPalm;
+                const qBody = this._handBasis(fing, palm, tq, this._qa || (this._qa = new THREE.Quaternion()));
+                if (grabWeight > 0) qBody.slerp(this._handBasis(fing, palm, this.board.quaternion, this._q), grabWeight);
+                glove.quaternion.slerp(qBody, aimW);
             }
-            const curl = sideZ < 0 ? p.lCurl * grabWeight : 0;
+            const curl = L ? p.lCurl : p.rCurl;
             for (const f of glove.userData.fingers || []) f.rotation.x = -curl;
         }
     }
