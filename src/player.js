@@ -32,14 +32,6 @@ const FLIP_RATE = Math.PI * 2 * 0.8;
 const START_S = 10;
 const SUBSTEPS = 4;
 
-// Landing thresholds, in m/s of velocity into the slope. A pro absorbs
-// roughly an equivalent 4–5 m drop to flat (~9–10 m/s) with their legs.
-const CLEAN_VN = 10.5;
-const HEAVY_VN = 12;
-const CRASH_VN = 15.5;
-// Extra a stomped landing (straight, hands off) absorbs before it's heavy.
-const STOMP_BONUS = 2.5;
-const STOMP_CRASH_BONUS = 3.5;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DEG = Math.PI / 180;
@@ -497,16 +489,15 @@ export class Player {
         const flipOff = Math.abs(wrapAngle(this.flip));
         const s = this.s;
 
+        // Only HOW you land decides a crash, never how fast or how far you
+        // fell (user, 2026-12-16): board flat to the snow and pointing the
+        // way you're going, hands off it. Injuries (tol < 0) tighten the
+        // angles a little.
+        const angTol = tol * 4 * DEG;
         let crash = null;
-        if (flipOff > 65 * DEG) crash = 'flip';
+        if (flipOff > 65 * DEG + angTol) crash = 'flip';
         else if (stillGrabbing) crash = 'grab';
-        else if (misalign > 58 * DEG) crash = 'sideways';
-        // A stomped landing (straight, hands off, rotation finished) takes
-        // more: the legs are ready for it.
-        const stomped = misalign < 15 * DEG && flipOff < 20 * DEG && !handOnBoard && !stillGrabbing;
-        if (crash) { /* already decided */ }
-        else if (vn > CRASH_VN + (stomped ? STOMP_CRASH_BONUS : 0) + tol) crash = 'flat';
-        else if (s > LIP_S && s < KNUCKLE_S - 1 && vn > 7 + tol && !inTubePipe(this.pos.x, s, this.pos.y)) crash = 'casedeck';
+        else if (misalign > 58 * DEG + angTol) crash = 'sideways';
 
         const info = { vn, misalign: misalign / DEG, flipOff: flipOff / DEG, airTime: this.airTime, height: this.maxHeight, s };
         this.lastLanding = info;
@@ -518,21 +509,8 @@ export class Player {
         }
 
         let quality = 'clean';
-        let hurt = null;
-        const heavyAt = HEAVY_VN + (stomped ? STOMP_BONUS : 0) + tol;
-        if (vn > heavyAt) {
-            quality = 'heavy';
-            // Legs took more than they could absorb.
-            // A stomp can tweak a knee or an ankle, never break anything.
-            if (Math.random() < (vn - heavyAt) / 4) hurt = stomped ? this.body.crash('stomp', Math.min(11, vn - 6)) : this.body.crash('flat', vn - 3);
-            // Something broke: nobody rides away from that.
-            if (hurt && this.body.hospitalized) {
-                this.startCrash('flat', vn, hurt);
-                return;
-            }
-        } else if (vn > CLEAN_VN + (stomped ? STOMP_BONUS : 0) + tol || misalign > 25 * DEG || flipOff > 35 * DEG || handOnBoard) {
-            quality = 'sketchy';
-        }
+        const hurt = null;
+        if (misalign > 25 * DEG + angTol || flipOff > 35 * DEG + angTol || handOnBoard) quality = 'sketchy';
 
         if (switched) { this.yaw = wrapAngle(this.yaw + Math.PI); this.switchStance = !this.switchStance; }
         v.copy(vt).multiplyScalar(1 - Math.min(0.35, vn * 0.02));

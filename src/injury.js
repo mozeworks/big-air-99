@@ -65,14 +65,14 @@ export function effectsOf(injuries) {
 
 // The same effects in control terms, so a player knows what to adapt to.
 // `short` is for the HUD, `text` for the start and crash screens.
-const CLEAN_LANDING = 10.5; // m/s, keep in sync with CLEAN_VN in player.js
 export function describeEffects(e) {
     const pct = x => Math.round(Math.abs(x) * 100);
     const out = [];
     if (e.pop < 0.995) out.push({ short: `POP −${pct(1 - e.pop)}%`, text: `Ollie ${pct(1 - e.pop)}% weaker — less height off the lip` });
     if (e.grabSpeed < 0.995) out.push({ short: `GRAB SLOW`, text: `Grabs lock in ${pct(1 - e.grabSpeed)}% slower` });
     if (e.tweak < 0.995) out.push({ short: `TWEAK ${pct(e.tweak)}%`, text: `Can only tweak to ${pct(e.tweak)}%` });
-    if (e.landTolerance < -0.05) out.push({ short: `LANDINGS −${pct(-e.landTolerance / CLEAN_LANDING)}%`, text: `Landings hurt sooner — ${pct(-e.landTolerance / CLEAN_LANDING)}% less cushion` });
+    // landTolerance narrows the landing angles in player.js (4 degrees per unit).
+    if (e.landTolerance < -0.05) out.push({ short: `LANDINGS −${Math.round(-e.landTolerance * 4)}°`, text: `Less room for error — land ${Math.round(-e.landTolerance * 4)}° straighter or you go down` });
     if (e.turn < 0.995) out.push({ short: `TURN −${pct(1 - e.turn)}%`, text: `Carving ${pct(1 - e.turn)}% slower, shakier on the rail` });
     if (e.wobble > 0) out.push({ short: `BLURRY`, text: `Blurred, swimming vision` });
     return out;
