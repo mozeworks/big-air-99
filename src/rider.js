@@ -350,6 +350,11 @@ function topTexture() {
 // onto the base. Found with a search in tools/grab-studio.html.
 const INDY_GRIP = { rHandAim: 1, rFingers: [0.06, -1.05, -0.06], rPalm: [-1.05, -0.04, 0.63], rCurl: 1.06, rGrabPt: [0.158, 0.112, 0.1] };
 
+// Tail grab grip (back hand clamps the tail end): thumb on the topsheet just
+// in from the end of the kicked-up tail, knuckles wrapped round the end,
+// fingers curled under onto the base. Found with a search in tools/grab-studio.html.
+const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.771] };
+
 export const POSES = {
     // Athletic stance, strong and loaded: sat down into the board with the
     // knees properly bent over the toes (hips a touch toward the tail), chest
@@ -447,18 +452,22 @@ export const POSES = {
     // reach it, front arm out over the nose. Posed against the live rig in
     // the ?pose viewer (hand on the tail, knees clear of deck, chest and arm).
     tailGrab: {
-        hip: [-0.121, 0.891, -0.015], torso: [0.66, 0.033, -0.441], twist: 0.041, head: [0, 0.3, -0.3],
-        board: [0.37, 0.43, 0.01], boardRot: [-0.12, -0.14, -0.1],
+        hip: [-0.262, 1.031, 0.044], torso: [0.994, 0.186, -0.602], twist: 0.169, head: [-0.34, 0.31, -0.25],
+        board: [0.23, 0.53, -0.08], boardRot: [-0.04, -0.14, -0.1],
         lHand: [0.3, 1.5, -0.75], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
+        rGrab: 1, knee: [1, 0.35, 0], kneeBoard: 1,
+        ...TAIL_GRIP,
     },
     // Held: the board twists ~45° back (tail swung behind him, nose out in
     // front), not cranked further; front arm lifts a little.
     tailTweak: {
-        hip: [-0.127, 0.939, -0.067], torso: [0.751, -0.075, -0.274], twist: -0.234, head: [0, 0.3, -0.3],
-        board: [0.27, 0.46, 0.27], boardRot: [-0.21, -0.76, -0.31],
-        lHand: [0.3, 1.6, -0.7], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, rGrabPt: [0, 0.12, 0.81], knee: [1, 0.35, 0], kneeBoard: 1,
+        hip: [-0.09, 0.989, -0.276], torso: [1.021, -0.251, -0.248], twist: -0.234, head: [0, 0.3, -0.3],
+        board: [0.27, 0.46, 0.27], boardRot: [-0.62, -1.27, 0.01],
+        lHand: [0.92, 2.15, -0.7], rHand: [0.6, 0.17, 0.12],
+        rGrab: 1, knee: [0.77, 0.53, 0.32], kneeBoard: 1,
+        ...TAIL_GRIP,
+        kneeSplay: [-1, -0.26],
+        rElbow: [-0.15, -0.43, 0.15],
     },
     // Stiffy (reference: 90s rider in pink and neon yellow): both legs locked
     // straight out in front, heels pushing down and the toe edge pulled up
