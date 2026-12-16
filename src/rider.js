@@ -57,7 +57,10 @@ const SPRINGS = {
 // The board: one piece with a slight sidecut and round nose and tail that
 // curve up off the snow. Built as a grid so the kick bends smoothly.
 // z0..z1 picks a section along the length (a snapped half uses one side).
-export const BOARD_HALF_LEN = 0.81;   // 162 cm: he stands about 6'2", so a 160-165
+// 194 cm (2026-12-16: the 162 looked far too short under him, so a fifth
+// longer). The shape and the prints are laid out for 162 and scaled by ART.
+export const BOARD_HALF_LEN = 0.972;
+const ART = BOARD_HALF_LEN / 0.81;
 const BOARD_T = 0.013;          // real boards are about a centimetre thick
 const DECK_TOP = BOARD_T / 2;
 // Half-width at the waist. Poses were authored for 0.135 with hands at the
@@ -66,10 +69,10 @@ export const BOARD_HALF_W = 0.165, GRAB_EDGE_SHIFT = BOARD_HALF_W - 0.135;
 // Shape after a classic all-mountain board: round nose, a slightly blunter
 // round tail, and a real sidecut. Widest at the contact points (where the
 // tips start) at BOARD_HALF_W, curving in to a waist SIDECUT narrower.
-const NOSE_TIP = 0.62, TAIL_TIP = 0.65, SIDECUT = 0.027;
+const NOSE_TIP = 0.62 * ART, TAIL_TIP = 0.65 * ART, SIDECUT = 0.027;
 // Stance setback: the deck sits 2 cm toward the nose under the bindings,
 // so the feet ride just behind centre, toward the tail.
-const SETBACK = 0.02, TAIL_KICK = 0.69;
+const SETBACK = 0.02, TAIL_KICK = 0.69 * ART;
 function boardHalfWidth(z) {
     const a = Math.abs(z), L = BOARD_HALF_LEN, tip = z < 0 ? NOSE_TIP : TAIL_TIP;
     const k = Math.min(a, tip) / tip;
@@ -86,8 +89,8 @@ function boardCamber(z) {
     return CAMBER * (1 - k * k);
 }
 function boardKick(z) {
-    // Short, tight kicks: the nose rises 9 cm over its last 19 cm (from the
-    // contact point); the tail is shorter and tighter, 6 cm over 12 cm.
+    // Short, tight kicks: the nose rises 9 cm over its last 23 cm (from the
+    // contact point); the tail is shorter and tighter, 6 cm over 14 cm.
     if (z < 0) {
         const u = Math.max(0, (-z - NOSE_TIP) / (BOARD_HALF_LEN - NOSE_TIP));
         return 0.09 * u * u + boardCamber(z);
@@ -158,7 +161,7 @@ function baseTexture() {
     g.fillRect(0, 0, W, H);
     // Board length in canvas px per metre, and a helper to place by metres
     // from the nose.
-    const px = W / (2 * BOARD_HALF_LEN), at = m => m * px;
+    const px = W / (2 * BOARD_HALF_LEN), at = m => m * ART * px;
 
     // MOSELEY: tall bold letters along the length, light grey with a dark
     // speckle and a thin black keyline, like screen-printed glitter ink.
@@ -231,16 +234,17 @@ function baseTexture() {
     return tex;
 }
 
-// Goofy copy of the base print: each piece (MOSELEY, the signature, the AIR
-// block) turned 180 degrees where it sits, so that in a goofy method, with
-// the board held nose-up, the lettering reads the right way round.
+// Goofy copy of the base print: MOSELEY and the signature turned 180 degrees
+// where they sit, so that in a goofy method, with the board held nose-up,
+// they read the right way round. The AIR block stays as it is: turned, it
+// read upside down (user, 2026-12-16).
 function goofyBaseTexture(src) {
     const from = src.image, W = from.width, H = from.height;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.drawImage(from, 0, 0);
-    const px = W / (2 * BOARD_HALF_LEN);
-    for (const [m0, m1] of [[0.1, 0.88], [0.93, 1.155], [1.155, 1.585]]) {
+    const px = W / (2 * BOARD_HALF_LEN) * ART;
+    for (const [m0, m1] of [[0.1, 0.88], [0.93, 1.155]]) {
         const x0 = Math.round(m0 * px), w = Math.round((m1 - m0) * px);
         g.save();
         g.translate(x0 + w, H); g.scale(-1, -1);                 // 180 degrees about the piece's centre
@@ -324,7 +328,7 @@ function topTexture() {
 
     // Name box on the nose: a black rectangle along the right-hand edge
     // (looking down at the top, nose up) with the name in white.
-    const px = W / (2 * BOARD_HALF_LEN), at = m => m * px;
+    const px = W / (2 * BOARD_HALF_LEN), at = m => m * ART * px;
     const bx0 = at(0.14), bx1 = at(0.41), by0 = H * 0.11, by1 = H * 0.36;   // clear of the nose curve and front binding
     g.fillStyle = COLS.black;
     g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
@@ -353,7 +357,7 @@ const INDY_GRIP = { rHandAim: 1, rFingers: [0.06, -1.05, -0.06], rPalm: [-1.05, 
 // Tail grab grip (back hand clamps the tail end): thumb on the topsheet just
 // in from the end of the kicked-up tail, knuckles wrapped round the end,
 // fingers curled under onto the base. Found with a search in tools/grab-studio.html.
-const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.771] };
+const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.925] };
 
 export const POSES = {
     // Athletic stance, strong and loaded: sat down into the board with the
