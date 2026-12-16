@@ -498,10 +498,10 @@ export const POSES = {
     // the grab hand; front arm lifts. Found with a search in the ?pose viewer
     // against the live rig (hand on board, knees clear of deck and chest).
     indyTweak: {
-        hip: [-0.135, 0.842, 0.027], torso: [0.307, 0.083, -0.799], twist: 0.925, head: [0, 0.3, -0.3],
-        board: [0.61, 0.4, -0.18], boardRot: [-0.1, -0.16, 0.65],
-        lHand: [0.22, 1.68, 0.01], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, knee: [1.48, 0.31, -0.32], kneeBoard: 1, kneeSplay: [-0.36, -0.08], rElbow: [0.3, -0.5, 1],
+        hip: [-0.125, 1.008, -0.281], torso: [0.9, 0.05, -0.45], twist: 0.1, head: [-0.25, 0.35, -0.25],
+        board: [0.4, 0.433, 0.05], boardRot: [-0.235, -0.9, 0.415],
+        lHand: [0.92, 2.1, -0.6], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [1.2, 0.5, -0.2], kneeBoard: 1, kneeSplay: [-0.9, -0.2], rElbow: [0.3, -0.5, 1],
         ...INDY_GRIP,
         lElbow: [-0.03, -0.99, -0.53],
         lFingers: [-0.03, 0.44, 0],
@@ -547,9 +547,9 @@ export const POSES = {
     // Held: board shifted round about 90° from the body, chest twisted back
     // the other way, front leg locked straight, nose dipped.
     shiftyTweak: {
-        hip: [-0.156, 0.879, -0.227], torso: [0.07, -0.29, -0.15], twist: -0.45, head: [-0.09, 0.82, -0.54],
-        board: [0.08, -0.03, -0.22], boardRot: [-0.73, 0.52, 0.4],
-        lHand: [1.62, 0.06, 0.18], rHand: [-0.88, 1.43, 0.8],
+        hip: [-0.168, 0.886, -0.248], torso: [0.07, -0.29, -0.15], twist: -0.45, head: [-0.09, 0.82, -0.54],
+        board: [0.08, -0.03, -0.22], boardRot: [-0.73, 0.46, 0.4],
+        lHand: [1.62, 0.06, 0.18], rHand: [-1.32, 1.43, 0.8],
         knee: [1.5, -0.26, -0.16], kneeBoard: 0.93,
         grabPt: [-0.34, -0.19, -0.12],
         kneeSplay: [0.07, 0.39],
