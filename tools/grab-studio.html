@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Grab studio</title>
+<!--
+  Grab studio: one grab on its own, on a plain backdrop, to work on the
+  pose and the gesture. Uses the live rig and POSES from src/rider.js, so
+  what you see here is what the game draws.
+    tools/grab-studio.html?grab=indy        (method | indy | tail | shifty)
+    &regular                                 regular stance (default goofy)
+    &hold=0..1                               0 = Grab pose, 1 = Tweak pose
+    &view=34|front|back|nose|tail|top|under
+  Drag to orbit, wheel to zoom, keys 1-7 jump to the views, Space plays the
+  grab -> tweak -> grab loop. Sliders change the pose live (the end of the
+  grab the hold slider is nearer to). "Save to game" writes every changed
+  value into POSES in src/rider.js (needs tools/serve.py running); until
+  then changes are kept in localStorage. "Copy poses" puts both ends of the
+  grab on the clipboard as rider.js code.
+  Drop a reference photo anywhere on the page to pin it in the corner.
+-->
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#cfd5dc;font:12px/1.35 Verdana,sans-serif;color:#222}
+canvas{display:block}
+#side{position:fixed;right:0;top:0;bottom:0;width:300px;overflow-y:auto;background:rgba(245,247,250,.94);border-left:1px solid #b9c0c9;padding:10px 12px;box-sizing:border-box}
+h1{font:bold italic 18px Impact,Verdana,sans-serif;letter-spacing:.5px;margin:0 0 8px}
+.row{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 8px}
+button{font:11px Verdana;padding:4px 7px;border:1px solid #9aa3ad;background:#fff;border-radius:3px;cursor:pointer}
+button.on{background:#222;color:#fff;border-color:#222}
+button.save{font-weight:bold}
+button.save.dirty{background:#e8532b;color:#fff;border-color:#b83c18}
+#status{min-height:15px;margin-top:2px}
+label.k{display:block;font-weight:bold;margin-top:8px}
+select{font:12px Verdana;padding:2px}
+input[type=range]{width:100%}
+details{margin:2px 0;border-top:1px solid #dde2e8;padding-top:2px}
+summary{cursor:pointer;font-weight:bold;padding:3px 0}
+.s{display:grid;grid-template-columns:14px 1fr 44px;align-items:center;gap:4px}
+.s span:last-child{text-align:right;font-family:Menlo,monospace;font-size:11px}
+#hud{position:fixed;left:12px;top:10px;font:bold italic 22px Impact,Verdana,sans-serif;color:#222;text-shadow:0 1px 0 #fff;pointer-events:none}
+#hud small{display:block;font:11px Verdana;color:#555;font-style:normal;text-shadow:none}
+#ref{position:fixed;left:12px;bottom:12px;max-width:32vw;max-height:45vh;border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.3);display:none;cursor:zoom-in}
+#ref.big{max-width:calc(100vw - 340px);max-height:calc(100vh - 24px);cursor:zoom-out}
+#out{width:100%;height:120px;font:10px Menlo,monospace;display:none;margin-top:6px}
+.hint{color:#666;font-size:11px}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<img id="ref" alt="reference">
+<div id="side">
+  <h1>GRAB STUDIO</h1>
+  <label class="k">Grab</label>
+  <div class="row"><select id="grab"></select>
+    <button id="stance"></button></div>
+
+  <label class="k">Hold <span class="hint">(grab → tweak)</span></label>
+  <input type="range" id="hold" min="0" max="1" step="0.01">
+  <div class="row"><button id="toGrab">Grab</button><button id="toTweak">Tweak</button><button id="play">▶ Play</button></div>
+
+  <label class="k">View <span class="hint">(keys 1–7, drag to orbit)</span></label>
+  <div class="row" id="views"></div>
+  <div class="row"><button id="grid">Grid</button><button id="slow">Slow spin</button><button id="hand">Zoom on grab hand (H)</button></div>
+
+  <label class="k">Edit <span id="editing"></span></label>
+  <div class="hint">Sliders change the end of the grab the hold slider is nearest to.</div>
+  <div id="sliders"></div>
+  <div class="row" style="margin-top:8px"><button id="save" class="save">Save to game</button><button id="copy">Copy poses</button><button id="reset">Reset</button></div>
+  <div id="status" class="hint"></div>
+  <textarea id="out" readonly></textarea>
+  <p class="hint">Drop a reference photo on the page to pin it bottom left (click it to enlarge).</p>
+</div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { POSES, GRABS, Rider, clonePose, blendPose } from '../src/rider.js';
+
+const q = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+const SIDE_W = 300;
+
+// ---------------------------------------------------------------- scene
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcfd5dc);
+scene.add(new THREE.HemisphereLight(0xe4eeff, 0xb4bac2, 1.5));
+const sun = new THREE.DirectionalLight(0xfff6e8, 1.6);
+sun.position.set(3, 6, 2.5);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.5);
+fill.position.set(-3, 1, -2);
+scene.add(fill);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 60);
+const grid = new THREE.GridHelper(4, 16, 0x7d8a99, 0xa9b3bf);
+scene.add(grid);
+function resize() {
+    const w = innerWidth - SIDE_W, h = innerHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const rider = new Rider();
+rider.root.position.y = 0.25;
+scene.add(rider.root);
+
+// Pristine copies, for Reset.
+const ORIGINAL = {};
+for (const [a, b] of Object.values(GRABS)) { ORIGINAL[a] = clonePose(POSES[a]); ORIGINAL[b] = clonePose(POSES[b]); }
+
+// Unsaved slider changes: every grab pose key that differs from what
+// src/rider.js has. Kept in localStorage so a reload doesn't lose them.
+const STORE = 'grabStudio.unsaved';
+const same = (a, b) => Array.isArray(a) ? a.every((x, i) => Math.abs(x - b[i]) < 5e-4) : Math.abs(a - b) < 5e-4;
+function unsaved() {
+    const out = {};
+    for (const n in ORIGINAL) for (const k in ORIGINAL[n]) {
+        if (!same(POSES[n][k], ORIGINAL[n][k])) (out[n] ||= {})[k] = Array.isArray(POSES[n][k]) ? POSES[n][k].slice() : POSES[n][k];
+    }
+    return out;
+}
+function storeUnsaved() {
+    const u = unsaved();
+    try { Object.keys(u).length ? localStorage.setItem(STORE, JSON.stringify(u)) : localStorage.removeItem(STORE); } catch { }
+    const dirty = Object.keys(u).length > 0;
+    $('save').classList.toggle('dirty', dirty);
+    $('save').textContent = dirty ? 'Save to game •' : 'Save to game';
+    return u;
+}
+let restored = 0;
+try {
+    const u = JSON.parse(localStorage.getItem(STORE) || '{}');
+    for (const n in u) if (POSES[n] && ORIGINAL[n]) for (const k in u[n]) if (k in POSES[n]) { POSES[n][k] = u[n][k]; restored++; }
+} catch { }
+
+// ---------------------------------------------------------------- state
+const st = {
+    grab: GRABS[q.get('grab')] ? q.get('grab') : 'indy',
+    goofy: !q.has('regular'),
+    hold: Number(q.get('hold') ?? 1),
+    play: false, playT: 0,
+    az: 0, el: 0.18, dist: (innerWidth - SIDE_W) / innerHeight < 1 ? 6 : 4.4, slowSpin: false,
+};
+const BODY_T = new THREE.Vector3(0, 1.05, 0), target = BODY_T.clone();
+let handZoom = q.has('hand'), bodyDist = st.dist;
+if (handZoom) st.dist = 1.3;
+const camGoal = { az: 0, el: 0.18 };
+
+// Views. The rider faces +X in regular and -X in goofy (the rig is
+// mirrored in x); the nose always points to -Z.
+const VIEWS = [
+    ['34', '3/4', f => [f * 3 * Math.PI / 4, 0.18]],
+    ['front', 'Front', f => [f * Math.PI / 2, 0.08]],
+    ['back', 'Back', f => [-f * Math.PI / 2, 0.08]],
+    ['nose', 'Nose', () => [Math.PI, 0.08]],
+    ['tail', 'Tail', () => [0, 0.08]],
+    ['top', 'Top', f => [f * Math.PI / 2, 1.45]],
+    ['under', 'Under', f => [f * Math.PI / 2 + 0.4, -0.75]],
+];
+let view = VIEWS.find(v => v[0] === q.get('view')) ? q.get('view') : '34';
+function setView(id, snap) {
+    view = id;
+    const [az, el] = VIEWS.find(v => v[0] === id)[2](st.goofy ? -1 : 1);
+    // Go the short way round.
+    let d = az - camGoal.az;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    camGoal.az += d; camGoal.el = el;
+    if (snap) { st.az = camGoal.az; st.el = camGoal.el; }
+    grid.visible = gridOn && id !== 'under';
+    for (const b of $('views').children) b.classList.toggle('on', b.dataset.v === id);
+}
+let gridOn = true;
+VIEWS.forEach(([id, name], i) => {
+    const b = document.createElement('button');
+    b.textContent = `${i + 1} ${name}`; b.dataset.v = id;
+    b.onclick = () => setView(id);
+    $('views').appendChild(b);
+});
+
+// ---------------------------------------------------------------- UI
+for (const g of Object.keys(GRABS)) $('grab').add(new Option(g, g));
+$('grab').value = st.grab;
+$('grab').onchange = () => { st.grab = $('grab').value; buildSliders(); };
+function refreshStance() {
+    rider.setGoofy(st.goofy);
+    $('stance').textContent = st.goofy ? 'Goofy' : 'Regular';
+}
+$('stance').onclick = () => { st.goofy = !st.goofy; refreshStance(); setView(view); };
+$('hold').value = st.hold;
+$('hold').oninput = () => { st.hold = Number($('hold').value); st.play = false; syncPlay(); markEditing(); };
+$('toGrab').onclick = () => setHold(0);
+$('toTweak').onclick = () => setHold(1);
+function setHold(v) { st.hold = v; $('hold').value = v; st.play = false; syncPlay(); markEditing(); }
+function syncPlay() { $('play').textContent = st.play ? '❚❚ Pause' : '▶ Play'; $('play').classList.toggle('on', st.play); }
+$('play').onclick = () => { st.play = !st.play; st.playT = Math.asin(st.hold * 2 - 1) / 1.2; syncPlay(); };
+$('grid').onclick = () => { gridOn = !gridOn; $('grid').classList.toggle('on', gridOn); setView(view); };
+$('grid').classList.add('on');
+function toggleHand() {
+    handZoom = !handZoom;
+    if (handZoom) { bodyDist = st.dist; st.dist = 1.3; } else st.dist = bodyDist;
+    $('hand').classList.toggle('on', handZoom);
+}
+$('hand').onclick = toggleHand;
+$('hand').classList.toggle('on', handZoom);
+$('slow').onclick = () => { st.slowSpin = !st.slowSpin; $('slow').classList.toggle('on', st.slowSpin); };
+
+// Slider groups: [pose key, label, axis names, min, max].
+const P = [-1.5, 2.5], R = [-3.2, 3.2];
+const GROUPS = [
+    ['Body', [['hip', 'hips', 'xyz', ...P], ['torso', 'torso lean (rot)', 'xyz', ...R], ['twist', 'spine twist', '', ...R], ['head', 'head (rot)', 'xyz', ...R]]],
+    ['Board', [['board', 'board position', 'xyz', ...P], ['boardRot', 'board rotation', 'xyz', ...R]]],
+    ['Legs', [['knee', 'knee direction', 'xyz', -1.5, 1.5], ['kneeSplay', 'knee splay (front, back)', 'fb', -1, 1], ['kneeBoard', 'knees follow board', '', 0, 1]]],
+    ['Front arm (left)', [['lHand', 'hand target', 'xyz', ...P], ['lElbow', 'elbow direction', 'xyz', -1.5, 1.5], ['lGrab', 'grabbing', '', 0, 1], ['grabPt', 'grab point (board)', 'xyz', -0.9, 0.9], ['lHandAim', 'hand aim on (board if grabbing, body if free)', '', 0, 1], ['lFingers', 'fingers point', 'xyz', -1.5, 1.5], ['lPalm', 'palm faces', 'xyz', -1.5, 1.5], ['lCurl', 'finger curl', '', 0, 2.6]]],
+    ['Back arm (right)', [['rHand', 'hand target', 'xyz', ...P], ['rElbow', 'elbow direction', 'xyz', -1.5, 1.5], ['rGrab', 'grabbing', '', 0, 1], ['rGrabPt', 'grab point (board)', 'xyz', -0.9, 0.9], ['rHandAim', 'hand aim on (board if grabbing, body if free)', '', 0, 1], ['rFingers', 'fingers point', 'xyz', -1.5, 1.5], ['rPalm', 'palm faces', 'xyz', -1.5, 1.5], ['rCurl', 'finger curl', '', 0, 2.6]]],
+];
+const editName = () => GRABS[st.grab][st.hold < 0.5 ? 0 : 1];
+function markEditing() {
+    const n = editName();
+    if ($('editing').dataset.n !== n) { $('editing').dataset.n = n; buildSliders(); }
+}
+const openGroups = new Set(['Body', 'Board']);
+function buildSliders() {
+    const n = editName(), pose = POSES[n];
+    $('editing').textContent = `→ ${n}`;
+    $('editing').dataset.n = n;
+    const root = $('sliders');
+    root.innerHTML = '';
+    for (const [title, items] of GROUPS) {
+        const d = document.createElement('details');
+        d.open = openGroups.has(title);
+        d.ontoggle = () => d.open ? openGroups.add(title) : openGroups.delete(title);
+        d.innerHTML = `<summary>${title}</summary>`;
+        for (const [key, label, axes, min, max] of items) {
+            const lab = document.createElement('div');
+            lab.className = 'hint'; lab.textContent = label;
+            d.appendChild(lab);
+            const n_ = axes ? axes.length : 1;
+            for (let i = 0; i < n_; i++) {
+                const get = () => Array.isArray(pose[key]) ? pose[key][i] : pose[key];
+                const row = document.createElement('div'); row.className = 's';
+                const v = get();
+                row.innerHTML = `<span>${axes ? axes[i] : ''}</span><input type="range" min="${Math.min(min, v)}" max="${Math.max(max, v)}" step="0.01" value="${v}"><span>${v.toFixed(2)}</span>`;
+                const inp = row.children[1], out = row.children[2];
+                inp.oninput = () => {
+                    const x = Number(inp.value);
+                    if (Array.isArray(pose[key])) pose[key][i] = x; else pose[key] = x;
+                    out.textContent = x.toFixed(2);
+                    storeUnsaved();
+                };
+                d.appendChild(row);
+            }
+        }
+        root.appendChild(d);
+    }
+}
+
+// Copy: both ends of the current grab as rider.js object literals.
+const KEYS = ['hip', 'torso', 'twist', 'head', 'board', 'boardRot', 'lHand', 'rHand', 'lGrab', 'grabPt', 'rGrab', 'rGrabPt', 'knee', 'kneeBoard', 'kneeSplay', 'lElbow', 'rElbow', 'lHandAim', 'lFingers', 'lPalm', 'lCurl', 'rHandAim', 'rFingers', 'rPalm', 'rCurl'];
+const fmt = v => Array.isArray(v) ? `[${v.map(x => +x.toFixed(3)).join(', ')}]` : `${+v.toFixed(3)}`;
+function poseCode(n) {
+    return `    ${n}: {\n        ` + KEYS.map(k => `${k}: ${fmt(POSES[n][k])}`).join(', ') + `,\n    },`;
+}
+$('copy').onclick = async () => {
+    const txt = GRABS[st.grab].map(poseCode).join('\n');
+    $('out').style.display = 'block';
+    $('out').value = txt;
+    try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Copied ✓'; } catch { $('out').select(); $('copy').textContent = 'Select + copy'; }
+    setTimeout(() => $('copy').textContent = 'Copy poses', 1500);
+};
+$('save').onclick = async () => {
+    const u = storeUnsaved(), names = Object.keys(u);
+    if (!names.length) { status('Nothing to save: the game already has these poses.'); return; }
+    $('save').disabled = true;
+    try {
+        const res = await fetch('/save-poses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(u) });
+        const out = await res.json().catch(() => ({ error: `server said ${res.status}` }));
+        if (!res.ok) throw new Error(out.error || res.status);
+        for (const n of names) ORIGINAL[n] = clonePose(POSES[n]);
+        storeUnsaved();
+        status(`Saved ${names.join(', ')} to src/rider.js ✓  Reload the game to ride it.`);
+    } catch (e) {
+        status(`Couldn't save (${e.message}). Saving needs the local dev server: python3 tools/serve.py`, true);
+    }
+    $('save').disabled = false;
+};
+function status(msg, bad) { $('status').textContent = msg; $('status').style.color = bad ? '#b83c18' : '#2d6a2d'; }
+$('reset').onclick = () => {
+    for (const n of GRABS[st.grab]) Object.assign(POSES[n], clonePose(ORIGINAL[n]));
+    storeUnsaved();
+    status(`${st.grab} back to what the game has.`);
+    buildSliders();
+};
+
+// Orbit + zoom.
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', e => {
+    if (!drag) return;
+    camGoal.az -= (e.clientX - drag.x) * 0.008;
+    camGoal.el = THREE.MathUtils.clamp(camGoal.el + (e.clientY - drag.y) * 0.006, -1.4, 1.5);
+    st.az = camGoal.az; st.el = camGoal.el;
+    drag = { x: e.clientX, y: e.clientY };
+    view = '';
+    for (const b of $('views').children) b.classList.remove('on');
+});
+renderer.domElement.addEventListener('pointerup', () => drag = null);
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); st.dist = THREE.MathUtils.clamp(st.dist * Math.exp(e.deltaY * 0.001), 1.4, 12); }, { passive: false });
+addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const i = Number(e.key) - 1;
+    if (VIEWS[i]) setView(VIEWS[i][0]);
+    if (e.code === 'KeyH') toggleHand();
+    if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+});
+
+// Reference photo drop.
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+    e.preventDefault();
+    const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/'));
+    if (!f) return;
+    $('ref').src = URL.createObjectURL(f);
+    $('ref').style.display = 'block';
+});
+$('ref').onclick = () => $('ref').classList.toggle('big');
+
+// ---------------------------------------------------------------- loop
+refreshStance();
+setView(view, true);
+buildSliders();
+storeUnsaved();
+if (restored) status(`Brought back ${restored} unsaved change${restored > 1 ? 's' : ''} from last time. Save to game to keep them, Reset to drop them.`);
+const tgt = clonePose(POSES.ride);
+const clock = new THREE.Clock(), _gw = new THREE.Vector3();
+let last = 0;
+renderer.setAnimationLoop(() => {
+    const t = clock.getElapsedTime(), dt = Math.min(0.05, t - last); last = t;
+    if (st.play) {
+        st.playT += dt;
+        st.hold = (Math.sin(st.playT * 1.2) + 1) / 2;
+        $('hold').value = st.hold;
+        markEditing();
+    }
+    const [a, b] = GRABS[st.grab];
+    blendPose(tgt, POSES[a], POSES[b], st.hold);
+    rider.pose = clonePose(tgt);
+    rider.update(t);
+    if (st.slowSpin && !drag) { camGoal.az += dt * 0.35; }
+    const k = 1 - Math.exp(-dt * 8);
+    st.az += (camGoal.az - st.az) * k;
+    st.el += (camGoal.el - st.el) * k;
+    // Follow the grabbing glove (whichever hand is on the board), or the body.
+    const goal = handZoom ? (tgt.rGrab >= tgt.lGrab ? rider.rGlove : rider.lGlove).getWorldPosition(_gw) : BODY_T;
+    target.lerp(goal, k);
+    const c = Math.cos(st.el);
+    camera.position.set(target.x + st.dist * c * Math.sin(st.az), target.y + st.dist * Math.sin(st.el), target.z + st.dist * c * Math.cos(st.az));
+    camera.lookAt(target);
+    $('hud').innerHTML = `${st.grab.toUpperCase()}<small>${st.goofy ? 'goofy' : 'regular'} · ${st.hold < 0.02 ? 'grab' : st.hold > 0.98 ? 'full tweak' : Math.round(st.hold * 100) + '% tweak'}${$('save').classList.contains('dirty') ? ' · unsaved' : ''}</small>`;
+    renderer.render(scene, camera);
+});
+window.__studio = { st, target, toggleHand, rider, POSES, GRABS, setView, setHold, poseCode };
+</script>
+</body>
+</html>
