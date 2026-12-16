@@ -1097,6 +1097,7 @@ export class Player {
         m.spinVel = this.state === 'air' ? this.spinVel : 0;
         m.charge = this.charge || 0;
         m.steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        m.fakie = this.switchStance;
 
         if (this.state === 'crashed') {
             root.position.copy(this.pos).addScaledVector(UP, 0.25);
@@ -1199,11 +1200,13 @@ export class Player {
             }
             root.position.copy(this.pos);
 
-            let base = POSES.ride;
-            if (input.down && this.state === 'ride') base = POSES.brake;
-            else if (input.up && this.state === 'ride') base = POSES.tuck;
+            // Riding fakie he looks and leads toward the tail: own poses.
+            const fk = this.switchStance ? 'Fakie' : '';
+            let base = POSES['ride' + fk];
+            if (input.down && this.state === 'ride') base = POSES['brake' + fk];
+            else if (input.up && this.state === 'ride') base = POSES['tuck' + fk];
             const crouch = Math.max(this.charge, this.compress);
-            blendPose(target, base, POSES.crouch, crouch);
+            blendPose(target, base, POSES['crouch' + fk], crouch);
             rider.blendTo(target, 12, dt);
         }
         rider.update(time);

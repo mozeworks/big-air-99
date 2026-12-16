@@ -8,6 +8,7 @@
   pose and the gesture. Uses the live rig and POSES from src/rider.js, so
   what you see here is what the game draws.
     tools/grab-studio.html?grab=indy        (method | indy | tail | shifty)
+    tools/grab-studio.html?grab=fakie       (ride | tuck | brake | fakie | fakieTuck | fakieBrake)
     &regular                                 regular stance (default goofy)
     &hold=0..1                               0 = Grab pose, 1 = Tweak pose
     &view=34|front|back|nose|tail|top|under
@@ -50,11 +51,11 @@ summary{cursor:pointer;font-weight:bold;padding:3px 0}
 <img id="ref" alt="reference">
 <div id="side">
   <h1>GRAB STUDIO</h1>
-  <label class="k">Grab</label>
+  <label class="k">Pose</label>
   <div class="row"><select id="grab"></select>
     <button id="stance"></button></div>
 
-  <label class="k">Hold <span class="hint">(grab → tweak)</span></label>
+  <label class="k">Hold <span class="hint" id="holdHint">(grab → tweak)</span></label>
   <input type="range" id="hold" min="0" max="1" step="0.01">
   <div class="row"><button id="toGrab">Grab</button><button id="toTweak">Tweak</button><button id="play">▶ Play</button></div>
 
@@ -63,7 +64,7 @@ summary{cursor:pointer;font-weight:bold;padding:3px 0}
   <div class="row"><button id="grid">Grid</button><button id="slow">Slow spin</button><button id="hand">Zoom on grab hand (H)</button></div>
 
   <label class="k">Edit <span id="editing"></span></label>
-  <div class="hint">Sliders change the end of the grab the hold slider is nearest to.</div>
+  <div class="hint">Sliders change whichever end the hold slider is nearer to.</div>
   <div id="sliders"></div>
   <div class="row" style="margin-top:8px"><button id="save" class="save">Save to game</button><button id="copy">Copy poses</button><button id="reset">Reset</button></div>
   <div id="status" class="hint"></div>
@@ -110,9 +111,23 @@ const rider = new Rider();
 rider.root.position.y = 0.25;
 scene.add(rider.root);
 
+// What the dropdown offers: each entry blends between two poses with the
+// hold slider. Riding: the stance and what the keys blend it into (W tuck,
+// S brake, Space crouch for an ollie), forward and fakie (tail first).
+const RIDING = {
+    ride: ['ride', 'crouch'], tuck: ['ride', 'tuck'], brake: ['ride', 'brake'],
+    fakie: ['rideFakie', 'crouchFakie'], fakieTuck: ['rideFakie', 'tuckFakie'], fakieBrake: ['rideFakie', 'brakeFakie'],
+};
+const LABELS = {
+    ride: 'ride ↔ ollie crouch', tuck: 'ride ↔ tuck', brake: 'ride ↔ brake',
+    fakie: 'fakie ↔ ollie crouch', fakieTuck: 'fakie ↔ tuck', fakieBrake: 'fakie ↔ brake',
+};
+const SETS = { ...RIDING, ...GRABS };
+const isFakie = name => name.startsWith('fakie');
+
 // Pristine copies, for Reset.
 const ORIGINAL = {};
-for (const [a, b] of Object.values(GRABS)) { ORIGINAL[a] = clonePose(POSES[a]); ORIGINAL[b] = clonePose(POSES[b]); }
+for (const [a, b] of Object.values(SETS)) { ORIGINAL[a] = clonePose(POSES[a]); ORIGINAL[b] = clonePose(POSES[b]); }
 
 // Unsaved slider changes: every grab pose key that differs from what
 // src/rider.js has. Kept in localStorage so a reload doesn't lose them.
@@ -141,7 +156,7 @@ try {
 
 // ---------------------------------------------------------------- state
 const st = {
-    grab: GRABS[q.get('grab')] ? q.get('grab') : 'indy',
+    grab: SETS[q.get('grab')] ? q.get('grab') : 'indy',
     goofy: !q.has('regular'),
     hold: Number(q.get('hold') ?? 1),
     play: false, playT: 0,
@@ -184,9 +199,23 @@ VIEWS.forEach(([id, name], i) => {
 });
 
 // ---------------------------------------------------------------- UI
-for (const g of Object.keys(GRABS)) $('grab').add(new Option(g, g));
+for (const [title, names] of [['Riding', ['ride', 'tuck', 'brake']], ['Fakie (tail first)', ['fakie', 'fakieTuck', 'fakieBrake']], ['Grabs', Object.keys(GRABS)]]) {
+    const g = document.createElement('optgroup');
+    g.label = title;
+    for (const n of names) g.appendChild(new Option(LABELS[n] || n, n));
+    $('grab').appendChild(g);
+}
 $('grab').value = st.grab;
-$('grab').onchange = () => { st.grab = $('grab').value; buildSliders(); };
+$('grab').onchange = () => { st.grab = $('grab').value; refreshSet(); buildSliders(); };
+// Hold slider ends and button names follow the chosen set.
+function refreshSet() {
+    const [a, b] = SETS[st.grab], grab = !!GRABS[st.grab];
+    $('holdHint').textContent = grab ? '(grab → tweak)' : `(${a} → ${b})`;
+    $('toGrab').textContent = grab ? 'Grab' : a;
+    $('toTweak').textContent = grab ? 'Tweak' : b;
+    travel.visible = !grab;
+    travel.rotation.y = isFakie(st.grab) ? 0 : Math.PI;
+}
 function refreshStance() {
     rider.setGoofy(st.goofy);
     $('stance').textContent = st.goofy ? 'Goofy' : 'Regular';
@@ -219,7 +248,7 @@ const GROUPS = [
     ['Front arm (left)', [['lHand', 'hand target', 'xyz', ...P], ['lElbow', 'elbow direction', 'xyz', -1.5, 1.5], ['lGrab', 'grabbing', '', 0, 1], ['grabPt', 'grab point (board)', 'xyz', -0.9, 0.9], ['lHandAim', 'hand aim on (board if grabbing, body if free)', '', 0, 1], ['lFingers', 'fingers point', 'xyz', -1.5, 1.5], ['lPalm', 'palm faces', 'xyz', -1.5, 1.5], ['lCurl', 'finger curl', '', 0, 2.6]]],
     ['Back arm (right)', [['rHand', 'hand target', 'xyz', ...P], ['rElbow', 'elbow direction', 'xyz', -1.5, 1.5], ['rGrab', 'grabbing', '', 0, 1], ['rGrabPt', 'grab point (board)', 'xyz', -0.9, 0.9], ['rHandAim', 'hand aim on (board if grabbing, body if free)', '', 0, 1], ['rFingers', 'fingers point', 'xyz', -1.5, 1.5], ['rPalm', 'palm faces', 'xyz', -1.5, 1.5], ['rCurl', 'finger curl', '', 0, 2.6]]],
 ];
-const editName = () => GRABS[st.grab][st.hold < 0.5 ? 0 : 1];
+const editName = () => SETS[st.grab][st.hold < 0.5 ? 0 : 1];
 function markEditing() {
     const n = editName();
     if ($('editing').dataset.n !== n) { $('editing').dataset.n = n; buildSliders(); }
@@ -267,7 +296,7 @@ function poseCode(n) {
     return `    ${n}: {\n        ` + KEYS.map(k => `${k}: ${fmt(POSES[n][k])}`).join(', ') + `,\n    },`;
 }
 $('copy').onclick = async () => {
-    const txt = GRABS[st.grab].map(poseCode).join('\n');
+    const txt = SETS[st.grab].map(poseCode).join('\n');
     $('out').style.display = 'block';
     $('out').value = txt;
     try { await navigator.clipboard.writeText(txt); $('copy').textContent = 'Copied ✓'; } catch { $('out').select(); $('copy').textContent = 'Select + copy'; }
@@ -291,7 +320,7 @@ $('save').onclick = async () => {
 };
 function status(msg, bad) { $('status').textContent = msg; $('status').style.color = bad ? '#b83c18' : '#2d6a2d'; }
 $('reset').onclick = () => {
-    for (const n of GRABS[st.grab]) Object.assign(POSES[n], clonePose(ORIGINAL[n]));
+    for (const n of SETS[st.grab]) Object.assign(POSES[n], clonePose(ORIGINAL[n]));
     storeUnsaved();
     status(`${st.grab} back to what the game has.`);
     buildSliders();
@@ -330,7 +359,22 @@ addEventListener('drop', e => {
 });
 $('ref').onclick = () => $('ref').classList.toggle('big');
 
+// Riding sets: an arrow on the snow for the way he's travelling (toward
+// the nose, -Z, riding forward; toward the tail fakie).
+const travel = new THREE.Group();
+{
+    const m = new THREE.MeshBasicMaterial({ color: 0x2f6fd6, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.7), m);
+    shaft.rotation.x = -Math.PI / 2; shaft.position.z = 0.95;
+    const tip = new THREE.Mesh(new THREE.CircleGeometry(0.13, 3), m);
+    tip.rotation.set(-Math.PI / 2, 0, Math.PI / 2); tip.position.z = 1.35;
+    travel.add(shaft, tip);
+    travel.position.y = 0.006;
+}
+scene.add(travel);
+
 // ---------------------------------------------------------------- loop
+refreshSet();
 refreshStance();
 setView(view, true);
 buildSliders();
@@ -347,7 +391,7 @@ renderer.setAnimationLoop(() => {
         $('hold').value = st.hold;
         markEditing();
     }
-    const [a, b] = GRABS[st.grab];
+    const [a, b] = SETS[st.grab];
     blendPose(tgt, POSES[a], POSES[b], st.hold);
     rider.pose = clonePose(tgt);
     rider.update(t);
@@ -361,10 +405,11 @@ renderer.setAnimationLoop(() => {
     const c = Math.cos(st.el);
     camera.position.set(target.x + st.dist * c * Math.sin(st.az), target.y + st.dist * Math.sin(st.el), target.z + st.dist * c * Math.cos(st.az));
     camera.lookAt(target);
-    $('hud').innerHTML = `${st.grab.toUpperCase()}<small>${st.goofy ? 'goofy' : 'regular'} · ${st.hold < 0.02 ? 'grab' : st.hold > 0.98 ? 'full tweak' : Math.round(st.hold * 100) + '% tweak'}${$('save').classList.contains('dirty') ? ' · unsaved' : ''}</small>`;
+    const ends = GRABS[st.grab] ? ['grab', 'full tweak', '% tweak'] : [a, b, `% ${b}`];
+    $('hud').innerHTML = `${(LABELS[st.grab] || st.grab).toUpperCase()}<small>${st.goofy ? 'goofy' : 'regular'} · ${st.hold < 0.02 ? ends[0] : st.hold > 0.98 ? ends[1] : Math.round(st.hold * 100) + ends[2]}${$('save').classList.contains('dirty') ? ' · unsaved' : ''}</small>`;
     renderer.render(scene, camera);
 });
-window.__studio = { st, target, toggleHand, rider, POSES, GRABS, setView, setHold, poseCode };
+window.__studio = { st, target, toggleHand, rider, POSES, GRABS, SETS, setView, setHold, poseCode };
 </script>
 </body>
 </html>
