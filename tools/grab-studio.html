@@ -8,7 +8,7 @@
   pose and the gesture. Uses the live rig and POSES from src/rider.js, so
   what you see here is what the game draws.
     tools/grab-studio.html?grab=indy        (method | indy | tail | shifty)
-    tools/grab-studio.html?grab=fakie       (ride | tuck | brake | fakie | fakieTuck | fakieBrake)
+    tools/grab-studio.html?grab=fakie       (ride | tuck | brake | fakie | fakieTuck | fakieBrake | ollie | fakieOllie)
     &regular                                 regular stance (default goofy)
     &hold=0..1                               0 = Grab pose, 1 = Tweak pose
     &view=34|front|back|nose|tail|top|under
@@ -117,10 +117,13 @@ scene.add(rider.root);
 const RIDING = {
     ride: ['ride', 'crouch'], tuck: ['ride', 'tuck'], brake: ['ride', 'brake'],
     fakie: ['rideFakie', 'crouchFakie'], fakieTuck: ['rideFakie', 'tuckFakie'], fakieBrake: ['rideFakie', 'brakeFakie'],
+    // Ollie: loaded in the crouch (Space held), then popped into the air pose.
+    ollie: ['crouch', 'air'], fakieOllie: ['crouchFakie', 'air'],
 };
 const LABELS = {
     ride: 'ride ↔ ollie crouch', tuck: 'ride ↔ tuck', brake: 'ride ↔ brake',
     fakie: 'fakie ↔ ollie crouch', fakieTuck: 'fakie ↔ tuck', fakieBrake: 'fakie ↔ brake',
+    ollie: 'ollie: crouch → air', fakieOllie: 'fakie ollie: crouch → air',
 };
 const SETS = { ...RIDING, ...GRABS };
 const isFakie = name => name.startsWith('fakie');
@@ -199,7 +202,7 @@ VIEWS.forEach(([id, name], i) => {
 });
 
 // ---------------------------------------------------------------- UI
-for (const [title, names] of [['Riding', ['ride', 'tuck', 'brake']], ['Fakie (tail first)', ['fakie', 'fakieTuck', 'fakieBrake']], ['Grabs', Object.keys(GRABS)]]) {
+for (const [title, names] of [['Riding', ['ride', 'tuck', 'brake']], ['Fakie (tail first)', ['fakie', 'fakieTuck', 'fakieBrake']], ['Ollie', ['ollie', 'fakieOllie']], ['Grabs', Object.keys(GRABS)]]) {
     const g = document.createElement('optgroup');
     g.label = title;
     for (const n of names) g.appendChild(new Option(LABELS[n] || n, n));
