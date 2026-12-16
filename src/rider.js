@@ -387,14 +387,64 @@ export const POSES = {
         lHand: [0.05, 0.95, -0.5], rHand: [0.0, 0.9, 0.5],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.15, -0.35],
     },
+    // Riding fakie (switch, tail first): the same stance mirrored end for
+    // end, so he looks, opens up and leads with his arms toward the tail,
+    // where he's going. Picked by the player when switchStance is on.
+    rideFakie: {
+        hip: [-0.003, 0.906, -0.05], torso: [0, -0.3, 0.02], head: [0, -0.95, 0.08],
+        board: [0, 0, 0], boardRot: [0, 0, 0],
+        lHand: [0.24, 1, -0.46], rHand: [0.34, 1.08, 0.46],
+        lElbow: [-0.6, -0.7, -0.7], rElbow: [-0.6, -0.7, 0.7],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.45, -0.2],
+    },
+    crouchFakie: {
+        hip: [-0.12, 0.82, -0.04], torso: [0, -0.3, -0.36], head: [0, -0.9, -0.05],
+        board: [0, 0, 0], boardRot: [0, 0, 0],
+        lHand: [0.3, 0.66, -0.4], rHand: [0.36, 0.7, 0.4],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.35, 0], kneeSplay: [-0.35, -0.15],
+    },
+    tuckFakie: {
+        hip: [-0.031, 0.901, -0.03], torso: [0, -0.75, -0.48], head: [0, -1.05, 0.05],
+        board: [0, 0, 0], boardRot: [0, 0, 0],
+        lHand: [0.34, 0.72, 0.22], rHand: [0.34, 0.74, 0.46],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.2, 0.2], kneeSplay: [-0.3, -0.1],
+    },
+    brakeFakie: {
+        hip: [-0.108, 0.833, -0.03], torso: [0, -0.1, 0.22], head: [0, -0.9, -0.2],
+        board: [0, 0, 0], boardRot: [0, 0, 0],
+        lHand: [0, 0.9, -0.5], rHand: [0.05, 0.95, 0.5],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.35, -0.15],
+    },
     air: {
         hip: [-0.128, 0.81, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
         board: [0, 0.05, 0], boardRot: [0, 0, 0],
         lHand: [0.1, 1.08, -0.72], rHand: [0.05, 1.02, 0.72],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.45, 0],
     },
-    // Hand on the heel edge, knees up, board starting to come up behind.
+    // Method, plain (start of the hold): knees pulled up, board about level
+    // under him, front hand clamped on the heel edge just in front of the
+    // front boot, back arm up for balance. Solved in the grab studio.
     methodGrab: {
+        hip: [-0.351, 0.877, 0.04], torso: [-0.52, -0.162, 0.056], twist: 0.11, head: [0, 0.9, -0.35],
+        board: [0.078, 0.371, -0.02], boardRot: [0.192, -0.005, -0.149],
+        lHand: [0, 0.7, -0.2], rHand: [-0.15, 1.95, 0.3],
+        lGrab: 1, grabPt: [-0.161, 0.105, -0.372], knee: [1, 0.2, 0], kneeBoard: 1,
+        lHandAim: 1,
+        lFingers: [-0.106, -3.027, -0.325],
+        lPalm: [0.847, -1, 0.468],
+        lCurl: 1.161,
+        kneeSplay: [-0.1, 0.1],
+        lElbow: [-1.2, -1, -0.5],
+        rElbow: [0.25, -0.95, 0.96],
+        rHandAim: 1,
+        rFingers: [-0.05, 1, 0],
+        rPalm: [0.89, 0.03, -0.02],
+        rCurl: 1.05,
+    },
+    // Method in full tweak: laid right out sideways toward the heel side,
+    // board kicked up and back, grab arm straight to the heel edge touching
+    // the front boot, free arm up. Posed in the grab studio.
+    methodTweak: {
         hip: [0.067, 1.226, 0.191], torso: [-0.438, 0.12, 1.02], twist: 0.56, head: [0, 0.9, -0.55],
         board: [-0.17, 0.47, -0.05], boardRot: [0.69, -0.46, -0.5],
         lHand: [-0.02, 0.7, -0.2], rHand: [-0.36, 2.02, 0.05],
@@ -411,24 +461,6 @@ export const POSES = {
         lPalm: [0.767, -1.262, 0.299],
         lCurl: 1.205,
         rHandAim: 1,
-    },
-    // Method in full extension (reference: a regular rider fully sprawled
-    // out): one long line from fingertips to feet — torso fairly upright
-    // (~22° back), both legs opened out and swung way back behind (front knee
-    // ~55°, back leg ~94% straight), board trailing behind, grab arm straight
-    // to the heel edge just in front of the front foot, free arm reaching up
-    // and forward as a counterbalance. Knees track over the toes. Solved with tools/solve-pose.mjs.
-    methodTweak: {
-        // Chest opened up to face down the hill: shoulders square to the
-        // slope below (across the fall line), head spotting the landing.
-        hip: [0.16, 0.86, 0], torso: [0, 0, -0.15], twist: 1.45, head: [0.15, -0.2, -0.35],
-        board: [-0.71, 0.97, -0.24], boardRot: [1.21, -0.2, -1.61],
-        lHand: [0, 0.7, -0.2], rHand: [0.55, 1.78, -0.5],   // free arm reaching up and forward, a counterbalance
-        lGrab: 1, grabPt: [-0.144, 0.122, -0.368], knee: [1, 0.15, 0], kneeBoard: 1,
-        lHandAim: 1,
-        lFingers: [-0.256, -1.362, 0.011],
-        lPalm: [0.747, 0.022, 0.351],
-        lCurl: 1.001,
     },
     // Indy, rebuilt simple (2026-12-05, after the cranked versions looked
     // bad): a plain classic indy close to the air pose. Board level under the
@@ -491,7 +523,7 @@ export const POSES = {
     // hill; front leg boned out, back knee bent, arms out counterbalancing.
     shiftyGrab: {
         hip: [-0.073, 0.897, 0.1], torso: [-0.09, 0.69, -0.56], twist: -0.04, head: [0, 0.3, -0.3],
-        board: [-0.259, 0.052, -0.121], boardRot: [-0.116, 0.5, -0.252],
+        board: [-0.37, 0.05, -0.06], boardRot: [-0.04, -0.38, -0.35],
         lHand: [0.375, 0.895, -0.065], rHand: [-0.038, 0.958, 0.42],
         knee: [1, 0.35, 0], kneeBoard: 1,
         lElbow: [-0.6, -0.7, -0.7],
@@ -684,7 +716,7 @@ export class Rider {
 
         // Secondary motion state. `motion` is filled in by the player each
         // frame (ground contact, spin rate, ollie charge, steer).
-        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0 };
+        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0, fakie: false };
         this._shown = clonePose(POSES.ride);
         this._springV = {};
         for (const k in SPRINGS) this._springV[k] = Array.isArray(this._shown[k]) ? [0, 0, 0] : [0];
@@ -771,8 +803,10 @@ export class Rider {
         // over the nose and the inside of the turn at chest height, pointing
         // where he's going; the back hand trails low on the inside, down by
         // the back knee, almost brushing the snow in a deep carve.
-        t.lHand[0] -= ux * 0.5; t.lHand[1] += c * 0.1 - hs * 0.06; t.lHand[2] -= c * 0.18 + hs * 0.1;
-        t.rHand[0] -= ux * 0.45; t.rHand[1] -= c * 0.36 + hs * 0.18; t.rHand[2] += c * 0.14;
+        // Riding fakie the back hand leads, out over the tail.
+        const leadH = m.fakie ? t.rHand : t.lHand, trailH = m.fakie ? t.lHand : t.rHand, zs = m.fakie ? -1 : 1;
+        leadH[0] -= ux * 0.5; leadH[1] += c * 0.1 - hs * 0.06; leadH[2] -= (c * 0.18 + hs * 0.1) * zs;
+        trailH[0] -= ux * 0.45; trailH[1] -= c * 0.36 + hs * 0.18; trailH[2] += c * 0.14 * zs;
         // Never perfectly still while riding: chatter from the snow scales
         // with speed, arms drift, the head bobs a touch.
         const sp = Math.min(1, this._vel.length() / 18) * g;
