@@ -17,9 +17,9 @@ export const GRADE_POINTS = [
     [209.5, -0.05], // table top
     [219, -0.05],
     [229, -1.05],   // knuckle -> landing, ~46°
-    [292, -1.05],
-    [314, -0.10],   // runout flattens, then climbs to bleed off speed
-    [326, 0.13],
+    [326, -1.05],   // long landing: lands up to ~95 km/h off the lip
+    [350, -0.10],   // runout flattens, then climbs to bleed off speed
+    [360, 0.13],
     [374, 0.13],
     [384, 0.0],
     [390, 0.06],    // kicker 2: a big step-down. Nearly flat lip, so even
@@ -39,7 +39,7 @@ export const GRADE_POINTS = [
 export const LIP_S = 206.5;
 export const KICKER_START_S = 184;
 export const KNUCKLE_S = 224;
-export const SWEET_SPOT = [240, 285];
+export const SWEET_SPOT = [240, 318];
 export const LIP2_S = 393;
 export const CLIFF_S = 556;
 // Left side of the run (x < CLIFF_X): instead of rolling into the chute,
@@ -51,7 +51,7 @@ export const CLIFF_X = -3;
 export const FEATURES = [
     // Only in the middle of the run (x ± hw), and too small for the photo cam.
     { id: 'minikicker', name: 'MINI KICKER', lip: 58, maxKmh: 80, x: 0, hw: 4.2, photo: false },
-    { id: 'kicker', name: 'KICKER', lip: LIP_S, maxKmh: 70 },
+    { id: 'kicker', name: 'KICKER', lip: LIP_S, maxKmh: 95 },
     { id: 'stepdown', name: 'STEP-DOWN', lip: LIP2_S, maxKmh: 60 },
     { id: 'cliff', name: 'CLIFF', lip: CLIFF_S, maxKmh: 30, side: 'left' },
 ];

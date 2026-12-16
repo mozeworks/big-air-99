@@ -37,6 +37,9 @@ const SUBSTEPS = 4;
 const CLEAN_VN = 10.5;
 const HEAVY_VN = 12;
 const CRASH_VN = 15.5;
+// Extra a stomped landing (straight, hands off) absorbs before it's heavy.
+const STOMP_BONUS = 2.5;
+const STOMP_CRASH_BONUS = 3.5;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DEG = Math.PI / 180;
@@ -498,7 +501,11 @@ export class Player {
         if (flipOff > 65 * DEG) crash = 'flip';
         else if (stillGrabbing) crash = 'grab';
         else if (misalign > 58 * DEG) crash = 'sideways';
-        else if (vn > CRASH_VN + tol) crash = 'flat';
+        // A stomped landing (straight, hands off, rotation finished) takes
+        // more: the legs are ready for it.
+        const stomped = misalign < 15 * DEG && flipOff < 20 * DEG && !handOnBoard && !stillGrabbing;
+        if (crash) { /* already decided */ }
+        else if (vn > CRASH_VN + (stomped ? STOMP_CRASH_BONUS : 0) + tol) crash = 'flat';
         else if (s > LIP_S && s < KNUCKLE_S - 1 && vn > 7 + tol && !inTubePipe(this.pos.x, s, this.pos.y)) crash = 'casedeck';
 
         const info = { vn, misalign: misalign / DEG, flipOff: flipOff / DEG, airTime: this.airTime, height: this.maxHeight, s };
@@ -512,16 +519,18 @@ export class Player {
 
         let quality = 'clean';
         let hurt = null;
-        if (vn > HEAVY_VN + tol) {
+        const heavyAt = HEAVY_VN + (stomped ? STOMP_BONUS : 0) + tol;
+        if (vn > heavyAt) {
             quality = 'heavy';
             // Legs took more than they could absorb.
-            if (Math.random() < (vn - HEAVY_VN - tol) / 4) hurt = this.body.crash('flat', vn - 3);
+            // A stomp can tweak a knee or an ankle, never break anything.
+            if (Math.random() < (vn - heavyAt) / 4) hurt = stomped ? this.body.crash('stomp', Math.min(11, vn - 6)) : this.body.crash('flat', vn - 3);
             // Something broke: nobody rides away from that.
             if (hurt && this.body.hospitalized) {
                 this.startCrash('flat', vn, hurt);
                 return;
             }
-        } else if (vn > CLEAN_VN + tol || misalign > 25 * DEG || flipOff > 35 * DEG || handOnBoard) {
+        } else if (vn > CLEAN_VN + (stomped ? STOMP_BONUS : 0) + tol || misalign > 25 * DEG || flipOff > 35 * DEG || handOnBoard) {
             quality = 'sketchy';
         }
 

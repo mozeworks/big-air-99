@@ -15,6 +15,8 @@ const TIERS = {
 // Which body parts take the hit for each way of going down.
 const CRASH_TYPES = {
     flat: { label: 'Landed flat', parts: { ankle: 3, knee: 3, back: 2.5, leg: 2, head: 0.5 } },
+    // A stomped landing that was just too big: the legs take it, nothing breaks.
+    stomp: { label: 'Heavy landing', parts: { ankle: 3, knee: 3 } },
     edge: { label: 'Caught an edge', parts: { knee: 3, wrist: 3, shoulder: 2, head: 2, ribs: 1 } },
     grab: { label: 'Landed still holding the grab', parts: { wrist: 2, shoulder: 2.5, head: 3, ribs: 2, back: 1.5 } },
     sideways: { label: 'Landed sideways', parts: { knee: 4, ankle: 3, leg: 1.5, wrist: 1.5, head: 1 } },

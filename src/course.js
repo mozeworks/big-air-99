@@ -272,7 +272,7 @@ function buildSigns(scene, out) {
         [65, 1, ['RAIL →', 'OLLIE ON']],
         [138, 1, ['TUBE →', 'STAY RIGHT']],
         [16, -1, ['← QUARTER', 'PIPE + RAIL']],
-        [150, 1, ['KICKER', '55-70 KM/H']],
+        [150, 1, ['KICKER', '55-95 KM/H']],
         [330, 1, ['STEP-DOWN', 'MAX 60 KM/H', '↓ BRAKE']],
         [500, -1, ['← CLIFF', 'MAX 30 KM/H']],
         [500, 1, ['CHUTE →', 'NO SPEED LIMIT']],
