@@ -23,7 +23,7 @@ const STANCE = 0.27;
 // Measured from the back leg of the full indy tweak, about as deep as a
 // rider's knee ever really goes.
 const KNEE_MAX_BEND = 110 * Math.PI / 180, SHIN_MAX_TILT = 40 * Math.PI / 180;
-const HIP_AZ = [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2];
+const HIP_AZ = [0, -Math.PI / 4, Math.PI / 4, -Math.PI / 2, Math.PI / 2], HIP_TURN_COST = 0.08;
 // Binding angles, front / back (both positive: toes turned toward the nose,
 // which is -z). Rotating about +y by a positive angle swings the toes (+x)
 // toward -z.
@@ -395,10 +395,22 @@ export const POSES = {
     },
     // Hand on the heel edge, knees up, board starting to come up behind.
     methodGrab: {
-        hip: [0.035, 1.077, 0.137], torso: [-0.438, 0.302, 0.689], twist: 0.378, head: [0, 0.9, -0.55],
-        board: [-0.22, 0.5, 0], boardRot: [0.08, 0, -0.75],
-        lHand: [0, 0.7, -0.2], rHand: [-0.05, 1.6, 0.6],
-        lGrab: 1, grabPt: [-0.13, 0.04, -0.08], knee: [1, -0.2, 0],
+        hip: [0.067, 1.226, 0.191], torso: [-0.438, 0.12, 1.02], twist: 0.56, head: [0, 0.9, -0.55],
+        board: [-0.17, 0.47, -0.05], boardRot: [0.69, -0.46, -0.5],
+        lHand: [-0.02, 0.7, -0.2], rHand: [-0.36, 2.02, 0.05],
+        lGrab: 1, grabPt: [-0.162, 0.103, -0.375], knee: [1, -0.2, 0],
+        rGrabPt: [0.11, 0.04, 0.05],
+        kneeSplay: [-0.06, 0.36],
+        lElbow: [-1.36, -1, -0.5],
+        rElbow: [0.25, -0.95, 0.96],
+        lHandAim: 1,
+        rFingers: [-0.05, 1, 0],
+        rPalm: [0.89, 0.03, -0.02],
+        rCurl: 1.05,
+        lFingers: [-0.095, -3.016, -0.663],
+        lPalm: [0.767, -1.262, 0.299],
+        lCurl: 1.205,
+        rHandAim: 1,
     },
     // Method in full extension (reference: a regular rider fully sprawled
     // out): one long line from fingertips to feet — torso fairly upright
@@ -412,7 +424,11 @@ export const POSES = {
         hip: [0.16, 0.86, 0], torso: [0, 0, -0.15], twist: 1.45, head: [0.15, -0.2, -0.35],
         board: [-0.71, 0.97, -0.24], boardRot: [1.21, -0.2, -1.61],
         lHand: [0, 0.7, -0.2], rHand: [0.55, 1.78, -0.5],   // free arm reaching up and forward, a counterbalance
-        lGrab: 1, grabPt: [-0.13, 0.04, -0.38], knee: [1, 0.15, 0], kneeBoard: 1,
+        lGrab: 1, grabPt: [-0.144, 0.122, -0.368], knee: [1, 0.15, 0], kneeBoard: 1,
+        lHandAim: 1,
+        lFingers: [-0.256, -1.362, 0.011],
+        lPalm: [0.747, 0.022, 0.351],
+        lCurl: 1.001,
     },
     // Indy, rebuilt simple (2026-12-05, after the cranked versions looked
     // bad): a plain classic indy close to the air pose. Board level under the
@@ -886,25 +902,31 @@ export class Rider {
     // squat comes from sitting back toward the heel edge (shins stay fairly
     // upright), so the moves tried run from straight off the board to nearly
     // straight back, and also toward the nose or tail for a leg leaning along
-    // the board. Returns the move (rig space) in `out`, zero if none needed.
+    // the board. Directions close to last frame's are favoured a little
+    // (HIP_TURN_COST metres per unit of turn), so when two ways nearly tie the
+    // body glides from one to the other instead of hopping.
+    // Returns the move (rig space) in `out`, zero if none needed.
     _limitHips(p, hip, pq, tq, out) {
         out.set(0, 0, 0);
+        const prev = this._hipDirPrev || (this._hipDirPrev = new THREE.Vector3());
         const ok = h => this._legLimits(p, h, pq, tq, -1) && this._legLimits(p, h, pq, tq, 1);
-        if (ok(hip)) return out;
-        const bq = this.board.quaternion;
+        if (ok(hip)) { prev.set(0, 0, 0); return out; }
+        const bq = this.board.quaternion, hasPrev = prev.lengthSq() > 0.5;
         const up = this._hu || (this._hu = new THREE.Vector3()), side = this._hs || (this._hs = new THREE.Vector3());
         const dir = this._hd || (this._hd = new THREE.Vector3()), h = this._hh || (this._hh = new THREE.Vector3());
         up.set(0, 1, 0).applyQuaternion(bq);
-        let bestD = Infinity;
+        let bestScore = Infinity, bestD = 0;
         const tryDir = () => {
-            let lo = 0, hi = Math.min(bestD, 0.7);
-            if (!ok(h.copy(hip).addScaledVector(dir, hi))) return;
+            const turn = hasPrev ? HIP_TURN_COST * (1 - dir.dot(prev)) : 0;
+            let lo = 0, hi = Math.min(bestScore - turn, 0.7);
+            if (hi <= 0 || !ok(h.copy(hip).addScaledVector(dir, hi))) return;
             for (let i = 0; i < 12; i++) {
                 const mid = (lo + hi) / 2;
                 if (ok(h.copy(hip).addScaledVector(dir, mid))) hi = mid; else lo = mid;
             }
-            if (hi < bestD) { bestD = hi; out.copy(dir); }
+            if (hi + turn < bestScore) { bestScore = hi + turn; bestD = hi; out.copy(dir); }
         };
+        if (hasPrev) { dir.copy(prev); tryDir(); }
         dir.copy(up); tryDir();
         // Azimuths around the board normal: back (heel), back toward the
         // nose / tail, and straight toward the nose / tail.
@@ -916,7 +938,8 @@ export class Rider {
                 tryDir();
             }
         }
-        if (bestD === Infinity) { bestD = 0.7; out.copy(up); }
+        if (bestScore === Infinity) { bestD = 0.7; out.copy(up); }
+        prev.copy(out);
         return out.multiplyScalar(bestD);
     }
 
