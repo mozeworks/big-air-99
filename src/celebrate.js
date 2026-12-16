@@ -141,8 +141,8 @@ export class Celebration {
         this.active = true;
         const side = new THREE.Vector3(-along.z, 0, along.x);
         for (const h of this.hearts) h.visible = false;
-        // Every few runs (or always with ?dog) the dog comes out instead.
-        this.withDog = Math.random() < (this.hooks.dogOdds ?? 0.3);
+        // Half the runs (or always with ?dog) the dog comes out instead.
+        this.withDog = Math.random() < (this.hooks.dogOdds ?? 0.5);
         for (const f of this.fans) f.visible = !this.withDog;
         this.dog.visible = this.withDog;
         if (this.withDog) {

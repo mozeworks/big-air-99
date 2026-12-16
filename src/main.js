@@ -1048,8 +1048,8 @@ function game() {
         groundAt: heightAt,
         sound,
         spray: at => spray.emit(at, { x: 0, y: 1, z: 0 }, 1, 1, 1),
-        // The dog shows up about one run in three; ?dog always, ?fans never.
-        dogOdds: params.has('dog') ? 1 : params.has('fans') ? 0 : 0.3,
+        // The dog shows up on half the runs; ?dog always, ?fans never.
+        dogOdds: params.has('dog') ? 1 : params.has('fans') ? 0 : 0.5,
         riderPos: () => player.pos,
     });
     const BRAKE = { down: true }, NO_KEYS = {};
