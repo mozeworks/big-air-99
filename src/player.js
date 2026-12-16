@@ -353,7 +353,7 @@ export class Player {
 
     leaveGround(popped) {
         this.state = 'air';
-        this.airTime = 0;
+        this.airTime = 0; this.airPitch = 0; this.popped = !!popped;
         this.spin = 0;
         this.spinVel = 0;
         this.maxHeight = 0;
@@ -455,7 +455,9 @@ export class Player {
     }
 
     tweakAmount(eff) {
-        return Math.min(1, Math.max(0, (this.grab.time - 0.18) / 0.7)) * eff.tweak;
+        // Grab locks in for 0.1 s, then tweaks fully over the next 0.4 s, so
+        // even an ollie's worth of air shows the tweak.
+        return Math.min(1, Math.max(0, (this.grab.time - 0.1) / 0.4)) * eff.tweak;
     }
 
     endGrab() {
@@ -1098,6 +1100,12 @@ export class Player {
         m.charge = this.charge || 0;
         m.steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         m.fakie = this.switchStance;
+        // Head looks down the hill, the way he's travelling, riding and in
+        // plain airs (not while grabbing, flipping or spinning).
+        const hvel = Math.hypot(this.vel.x, this.vel.z);
+        const looking = (this.state === 'ride' || (this.state === 'air' && !this.grab.held && Math.abs(this.flipVel) < 1.5 && Math.abs(this.spinVel) < 1.5)) && hvel > 1;
+        m.look = (m.look || new THREE.Vector3()).set(this.vel.x, 0, this.vel.z).normalize();
+        m.lookW = looking ? 1 : 0;
 
         if (this.state === 'crashed') {
             root.position.copy(this.pos).addScaledVector(UP, 0.25);
@@ -1158,7 +1166,17 @@ export class Player {
             const f = this.forward(this._a);
             const along = (f.x * this.vel.x + f.z * this.vel.z) / hv;
             const qa = this.qpAir;
-            const pitch = qa ? 0 : Math.atan2(this.vel.y, hv) * 0.7 * along;
+            // Ollie or jump: the leading end (nose, or tail riding fakie: the
+            // flip is applied after) tips up off the snow, then levels out by
+            // the top and stays flat for the landing.
+            // An ollie snaps the leading end up for the first tenth of a
+            // second whatever the slope does; a kicker adds its own angle.
+            const t = this.airTime;
+            const pop = this.popped ? 0.38 * Math.min(1, t / 0.08) : 0;
+            const rise = Math.max(0, Math.atan2(this.vel.y, hv)) * Math.max(0, along);
+            const pitchTarget = qa ? 0 : Math.min(0.5, Math.max(pop, rise * 0.9)) * Math.max(0, Math.min(1, (0.42 - t) / 0.27));
+            this.airPitch = (this.airPitch || 0) + (pitchTarget - (this.airPitch || 0)) * Math.min(1, 12 * dt);
+            const pitch = this.airPitch;
             // Quarter pipe air: start laid back against the wall, come upright
             // at the top, lean back into the wall to land.
             const k = qa ? 0.3 + 0.7 * Math.min(1, Math.abs(this.vel.y) / qa.vy0) : 0;
@@ -1182,7 +1200,7 @@ export class Player {
             } else if (Math.abs(this.flipVel) > 1.5) {
                 rider.blendTo(POSES.flipTuck, 10, dt);
             } else {
-                rider.blendTo(POSES.air, 10, dt);
+                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], 10, dt);
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.

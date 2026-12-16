@@ -57,9 +57,9 @@ const SPRINGS = {
 // The board: one piece with a slight sidecut and round nose and tail that
 // curve up off the snow. Built as a grid so the kick bends smoothly.
 // z0..z1 picks a section along the length (a snapped half uses one side).
-// 194 cm (2026-12-16: the 162 looked far too short under him, so a fifth
-// longer). The shape and the prints are laid out for 162 and scaled by ART.
-export const BOARD_HALF_LEN = 0.972;
+// 158 cm (2026-12-16: tried 194, too long). The shape and the prints are
+// laid out for 162 and scaled by ART.
+export const BOARD_HALF_LEN = 0.79;
 const ART = BOARD_HALF_LEN / 0.81;
 const BOARD_T = 0.013;          // real boards are about a centimetre thick
 const DECK_TOP = BOARD_T / 2;
@@ -89,8 +89,8 @@ function boardCamber(z) {
     return CAMBER * (1 - k * k);
 }
 function boardKick(z) {
-    // Short, tight kicks: the nose rises 9 cm over its last 23 cm (from the
-    // contact point); the tail is shorter and tighter, 6 cm over 14 cm.
+    // Short, tight kicks: the nose rises 9 cm over its last 19 cm (from the
+    // contact point); the tail is shorter and tighter, 6 cm over 12 cm.
     if (z < 0) {
         const u = Math.max(0, (-z - NOSE_TIP) / (BOARD_HALF_LEN - NOSE_TIP));
         return 0.09 * u * u + boardCamber(z);
@@ -357,7 +357,7 @@ const INDY_GRIP = { rHandAim: 1, rFingers: [0.06, -1.05, -0.06], rPalm: [-1.05, 
 // Tail grab grip (back hand clamps the tail end): thumb on the topsheet just
 // in from the end of the kicked-up tail, knuckles wrapped round the end,
 // fingers curled under onto the base. Found with a search in tools/grab-studio.html.
-const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.925] };
+const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.752] };
 
 export const POSES = {
     // Athletic stance, strong and loaded: sat down into the board with the
@@ -419,12 +419,22 @@ export const POSES = {
         lHand: [0, 0.9, -0.5], rHand: [0.05, 0.95, 0.5],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.35, -0.15],
     },
+    // Ollie / jump: compact and level, knees up a touch, looking where
+    // he's going. The board's tip-up off the lip and levelling out for the
+    // landing come from the player (airPitch), not the pose.
     air: {
-        hip: [-0.313, 1.085, -0.259], torso: [-0.19, 0.37, -0.1], head: [-0.01, -1.76, -0.3],
-        board: [0.09, 0.5, 0], boardRot: [-0.79, 0.07, -0.01],
+        hip: [-0.128, 0.81, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
+        board: [0, 0.05, 0], boardRot: [0, 0, 0],
         lHand: [0.1, 1.08, -0.72], rHand: [0.05, 1.02, 0.72],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.45, 0],
-        twist: 0.08,
+    },
+    // The same in the air riding fakie: mirrored end for end, so he opens up
+    // and looks toward the tail, the way he's going.
+    airFakie: {
+        hip: [-0.128, 0.81, 0], torso: [0, -0.3, -0.1], head: [0, -1.0, -0.3],
+        board: [0, 0.05, 0], boardRot: [0, 0, 0],
+        lHand: [0.05, 1.02, -0.72], rHand: [0.1, 1.08, 0.72],
+        lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.45, 0],
     },
     // Method, plain (start of the hold): knees pulled up, board about level
     // under him, front hand clamped on the heel edge just in front of the
@@ -721,7 +731,7 @@ export class Rider {
 
         // Secondary motion state. `motion` is filled in by the player each
         // frame (ground contact, spin rate, ollie charge, steer).
-        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0, fakie: false };
+        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0, fakie: false, look: null, lookW: 0 };
         this._shown = clonePose(POSES.ride);
         this._springV = {};
         for (const k in SPRINGS) this._springV[k] = Array.isArray(this._shown[k]) ? [0, 0, 0] : [0];
@@ -838,7 +848,7 @@ export class Rider {
         const e = this._ext;
         e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 4.0; e.hip[2] = -acc.z * 1.6;
         e.torso[0] = -acc.z * 2.0; e.torso[1] = 0; e.torso[2] = acc.x * 2.0 - acc.y * 1.4;
-        e.head[0] = -acc.z * 1.2; e.head[1] = 0; e.head[2] = acc.x * 1.0 - acc.y * 1.0;
+        e.head[0] = -acc.z * 0.5; e.head[1] = 0; e.head[2] = acc.x * 0.4 - acc.y * 0.4;   // calm: eyes stay on the hill
         for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.2; e[h][1] = -acc.y * 0.25; e[h][2] = -acc.z * 0.2; }
 
         // Copy everything that isn't sprung straight through.
@@ -1084,7 +1094,21 @@ export class Rider {
             this.head.position.copy(neck).add(tmp.set(0, HEAD_UP, 0).applyQuaternion(this.head.quaternion));
         } else {
             this.head.position.copy(neck).add(tmp.set(0, HEAD_UP, 0).applyQuaternion(tq));
-            this._e.set(p.head[0], p.head[1], p.head[2], 'YZX');
+            // Look down the hill: when the player gives a travel direction
+            // (motion.look, world space, weight motion.lookW), the head turns
+            // to face it whatever the body is doing, forward or fakie.
+            let hy = p.head[1];
+            const sdt2 = this._dt, lwT = this.motion.lookW || 0;
+            this._lookW = (sdt2 > 0 && sdt2 < 0.25) ? (this._lookW || 0) + (lwT - (this._lookW || 0)) * (1 - Math.exp(-sdt2 / 0.12)) : lwT;
+            if (this._lookW > 0.001 && this.motion.look) {
+                const l = this._lookV || (this._lookV = new THREE.Vector3());
+                const inv = this._lookM || (this._lookM = new THREE.Matrix4());
+                l.copy(this.motion.look).transformDirection(inv.copy(this.rig.matrixWorld).invert());
+                l.applyQuaternion(this._lookQ ? this._lookQ.copy(tq).invert() : (this._lookQ = tq.clone().invert()));
+                const want = THREE.MathUtils.clamp(Math.atan2(-l.z, l.x), -1.9, 1.9);
+                hy += (want - hy) * this._lookW;
+            }
+            this._e.set(p.head[0], hy, p.head[2], 'YZX');
             this.head.quaternion.copy(tq).multiply(this._q.setFromEuler(this._e));
         }
 

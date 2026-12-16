@@ -10,7 +10,7 @@ import * as THREE from 'three';
 
 const HL = 0, HR = 1, SL = 2, SR = 3, HD = 4, FL = 5, FR = 6, AL = 7, AR = 8, N = 9;
 const RADIUS = [0.12, 0.12, 0.1, 0.1, 0.13, 0.12, 0.12, 0.07, 0.07];
-const STANCE = 0.27, BOARD_HALF = 0.67, FOOT_UP = 0.12;   // board half 0.56 scaled with the 194 cm board
+const STANCE = 0.27, BOARD_HALF = 0.55, FOOT_UP = 0.12;
 const ARM = 0.62, LEG = 0.88;
 const NECK_BEND = 50 * Math.PI / 180;
 const TWIST_MIN = STANCE * 2 * Math.cos(65 * Math.PI / 180);  // feet line vs hip line
