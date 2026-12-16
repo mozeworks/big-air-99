@@ -416,10 +416,11 @@ export const POSES = {
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.3, 0], kneeSplay: [-0.35, -0.15],
     },
     air: {
-        hip: [-0.128, 0.81, 0], torso: [0, 0.3, -0.1], head: [0, 1.0, -0.3],
-        board: [0, 0.05, 0], boardRot: [0, 0, 0],
+        hip: [-0.313, 1.085, -0.259], torso: [-0.19, 0.37, -0.1], head: [-0.01, -1.76, -0.3],
+        board: [0.09, 0.5, 0], boardRot: [-0.79, 0.07, -0.01],
         lHand: [0.1, 1.08, -0.72], rHand: [0.05, 1.02, 0.72],
         lGrab: 0, grabPt: [-0.13, 0.05, -0.1], knee: [1, 0.45, 0],
+        twist: 0.08,
     },
     // Method, plain (start of the hold): knees pulled up, board about level
     // under him, front hand clamped on the heel edge just in front of the
