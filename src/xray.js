@@ -5,6 +5,12 @@ const BONES = {
     head: [
         '<ellipse cx="80" cy="28" rx="17" ry="21"/>',
         '<path d="M68 42 Q80 56 92 42"/>',
+        // Eye sockets (dark holes), nose hole, and a grin of teeth.
+        '<ellipse cx="73" cy="25" rx="4.5" ry="5" style="fill:#050b14;stroke-width:2"/>',
+        '<ellipse cx="87" cy="25" rx="4.5" ry="5" style="fill:#050b14;stroke-width:2"/>',
+        '<path d="M80 30 L77.5 35 L82.5 35 Z" style="fill:#050b14;stroke-width:1.5"/>',
+        '<rect x="71" y="40" width="18" height="7" rx="1.5" style="stroke-width:1.5"/>',
+        '<path d="M71 43.5 H89' + [74, 77, 80, 83, 86].map(x => ` M${x} 40 V47`).join('') + '" style="stroke-width:1.2"/>',
     ],
     back: Array.from({ length: 9 }, (_, i) => `<rect x="76" y="${56 + i * 12}" width="8" height="9" rx="2"/>`),
     ribs: [0, 1, 2, 3, 4].map(i => `<path d="M80 ${72 + i * 9} Q${52 + i} ${76 + i * 9} ${56 + i * 2} ${92 + i * 9} M80 ${72 + i * 9} Q${108 - i} ${76 + i * 9} ${104 - i * 2} ${92 + i * 9}"/>`),

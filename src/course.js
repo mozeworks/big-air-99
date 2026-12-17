@@ -342,9 +342,14 @@ function courseBoard(lines) {
 
 // The superpipe: signs at the top and orange flags all down both decks.
 function buildPipeDressing(scene, out) {
-    for (const [s, side, lines] of [[2, 1, ['SUPERPIPE', '22 FT WALLS']], [2, -1, ['AIR OUT', 'BOTH WALLS']]]) {
+    // [s, side, lines, distance out from the centre line]
+    for (const [s, side, lines, d = 9] of [
+        [2, 1, ['SUPERPIPE', '22 FT WALLS']], [2, -1, ['AIR OUT', 'BOTH WALLS']],
+        // At the drop-in, just before the walls rise.
+        [PIPE.s0 - 6, 1, ['PIPE', 'NO SKIERS!'], PIPE.flat + 2],
+    ]) {
         const grp = courseBoard(lines);
-        const x = side * 9;
+        const x = side * d;
         grp.position.set(x, heightAt(x, -s), -s);
         grp.rotation.y = -side * 0.35;
         scene.add(grp);

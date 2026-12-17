@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { POSES, clonePose } from './rider.js';
+import { POSES, clonePose, blendPose } from './rider.js';
 
 // Poses with the rider off his board: standing at the top holding it, the
 // twirl-and-hop drop-in, clobbering a bear with it, and hiking back up with it
@@ -93,9 +93,47 @@ export function readyPose(out, time) {
     return p;
 }
 
-// The drop-in, t = 0 .. MOUNT_TIME: lift it off the snow, spin it round
-// the hand like a propeller, toss it flat, hop up and land on it.
-export function mountPose(out, t, time) {
+// The drop-ins, one picked at random each time he sets off:
+//   twirl  spin the board round his hand, toss it flat, hop on;
+//   run    tuck it under his arm, run down the hill, throw it flat ahead and
+//          jump on it like a surfer popping up;
+//   strap  drop it flat, hop on and slide off, bent over ratcheting the
+//          bindings on the move, then stand up into his stance.
+// time: how long it takes; down: when the board slaps the snow (or he lands
+// on it); straps: binding clicks; speed: how fast he rolls away (m/s).
+export const DROP_INS = {
+    twirl: { time: MOUNT_TIME, down: [BOARD_DOWN_T], straps: [STRAP_T], speed: 4 },
+    run: { time: 1.55, down: [1.12, 1.38], straps: [], speed: 4.8 },
+    strap: { time: 1.75, down: [0.3], straps: [0.95, 1.25], speed: 3.6 },
+};
+export const DROP_IN_KINDS = Object.keys(DROP_INS);
+
+// The run-and-slide turns him to face down the hill to run, then back side-on
+// as he jumps onto the board. Radians, toward facing down the hill.
+export function dropInTurn(kind, t) {
+    if (kind !== 'run') return 0;
+    return Math.PI / 2 * (t < 1.12 ? ease(clamp01(t / 0.3)) : 1 - ease(clamp01((t - 1.12) / 0.24)));
+}
+// How fast he's moving down the hill (m/s) before he's riding: running
+// with the board, or sliding off on it while he straps in.
+export function dropInSpeed(kind, t) {
+    if (kind === 'run') return 4.4 * ease(clamp01((t - 0.12) / 0.5));
+    if (kind === 'strap') return 3.4 * ease(clamp01((t - 0.45) / 0.9));
+    return 0;
+}
+
+// The drop-in, t = 0 .. its time. `turn` is how far the root is turned
+// toward facing down the hill (signed for the stance), so a board lying on
+// the snow can be kept pointing down the hill while he turns.
+export function mountPose(out, t, time, kind = 'twirl', turn = 0) {
+    if (kind === 'run') return runDropIn(out, t, time, turn);
+    if (kind === 'strap') return strapDropIn(out, t, time);
+    return twirlDropIn(out, t, time);
+}
+
+// Lift it off the snow, spin it round the hand like a propeller, toss it
+// flat, hop up and land on it.
+function twirlDropIn(out, t, time) {
     const p = Object.assign(out, standingPose());
     const at = new THREE.Vector3(), q = new THREE.Quaternion();
     if (t < 0.2) {
@@ -212,5 +250,139 @@ export function hikePose(out, t, hasBoard) {
         set3(p.rHand, 0.2 * s + 0.12, 0.82, 0.28);
         p.rGrab = 0;
     }
+    return p;
+}
+
+// Feet on the bindings (free-foot targets), in ride-frame rig space.
+const BIND = [[-0.048, 0.12, -0.27], [-0.048, 0.12, 0.27]];
+const _rp = clonePose(POSES.ride), _hp = clonePose(POSES.ride);
+const _Y = new THREE.Vector3(0, 1, 0), _qt = new THREE.Quaternion(), _qa = new THREE.Quaternion();
+
+// Running down the hill (+x in rig space, the root turned to face it), the
+// board under his back arm the way he carries it hiking.
+function runGait(p, t) {
+    hikePose(p, 0, true);
+    const amt = ease(clamp01((t - 0.08) / 0.35));     // walk into a run
+    const ph = Math.max(0, t - 0.08) * Math.PI * 2 * 2.4;
+    const s = Math.sin(ph), c = Math.cos(ph);
+    set3(p.lFoot, 0.36 * s * amt, 0.07 + 0.22 * Math.max(0, c) * amt, -0.12);
+    set3(p.rFoot, -0.36 * s * amt, 0.07 + 0.22 * Math.max(0, -c) * amt, 0.12);
+    p.hip[1] = 0.9 - 0.06 * amt + Math.abs(c) * 0.05 * amt;
+    p.hip[0] = 0.1 * amt;
+    p.torso[2] = -0.2 - 0.25 * amt;
+    p.twist = s * 0.18 * amt;
+    p.head[2] = 0.2;
+    set3(p.knee, 1, 0.3, 0);
+    set3(p.lHand, 0.15 - 0.32 * s * amt, 0.95 + 0.1 * Math.max(0, -s) * amt, -0.26);
+    return p;
+}
+
+// Board flat on the snow `ahead` metres down the hill, pointing down it,
+// whichever way the root is turned (`turn`).
+function boardOnSnow(p, ahead, turn) {
+    _qt.setFromAxisAngle(_Y, turn);
+    placeBoard(p, _qt, [0, 0, 0], _v.set(0, 0, -ahead).applyQuaternion(_qt));
+}
+
+// Run and slide: scoop it under his arm and turn down the hill, run, throw it
+// flat ahead onto the snow, then jump on it, turning side-on in the air like
+// a surfer popping up, and land in his stance.
+function runDropIn(out, t, time, turn) {
+    const p = Object.assign(out, standingPose());
+    if (t < 0.25) {
+        readyPose(_rp, time);
+        runGait(_hp, t);
+        return blendPose(p, _rp, _hp, ease(t / 0.25));
+    }
+    if (t < 1.12) {
+        runGait(p, t);
+        if (t < 0.95) return p;
+        // The throw: out from under his arm, down flat on the snow ahead.
+        const k = ease((t - 0.95) / 0.17);
+        const arm = _a.set(p.board[0], p.board[1], p.board[2]);
+        _qa.setFromEuler(_e.set(p.boardRot[0], p.boardRot[1], p.boardRot[2], 'XYZ'));
+        boardOnSnow(p, 0.9, turn);
+        _qt.setFromEuler(_e.set(p.boardRot[0], p.boardRot[1], p.boardRot[2], 'XYZ'));
+        _qa.slerp(_qt, k);
+        const to = _b.set(p.board[0], p.board[1], p.board[2]);
+        _e.setFromQuaternion(_qa, 'XYZ');
+        set3(p.boardRot, _e.x, _e.y, _e.z);
+        set3(p.board, lerp(arm.x, to.x, k), lerp(arm.y, to.y, k) + Math.sin(Math.PI * k) * 0.2, lerp(arm.z, to.z, k));
+        if (k > 0.45) { p.rGrab = 0; set3(p.rHand, 0.45, 0.75, 0.3); }
+        return p;
+    }
+    // The jump: board sliding just ahead, he hops up onto it, turning side-on.
+    const ahead = 0.9 * (1 - ease(clamp01((t - 1.12) / 0.26)));
+    boardOnSnow(p, ahead, turn);
+    const hop = Math.sin(Math.PI * clamp01((t - 1.1) / 0.3));
+    p.hip[1] = 0.88 + hop * 0.22;
+    _qt.setFromAxisAngle(_Y, turn);
+    for (const [f, b] of [[p.lFoot, BIND[0]], [p.rFoot, BIND[1]]]) {
+        _v.set(b[0], b[1] + hop * 0.3, b[2] - ahead).applyQuaternion(_qt);
+        set3(f, _v.x, _v.y, _v.z);
+    }
+    set3(p.lHand, 0.25, 1.1, -0.6); set3(p.rHand, 0.15, 1.05, 0.6);
+    set3(p.knee, 1, 0.35, 0);
+    // Feet in, then sink into a crouch and roll.
+    const on = clamp01((t - 1.36) / 0.05);
+    p.free = 1 - on;
+    const sink = Math.sin(Math.PI * clamp01((t - 1.36) / 0.19));
+    p.hip[1] = lerp(p.hip[1], POSES.crouch.hip[1], on * (0.4 + sink * 0.6));
+    p.torso[1] = lerp(p.torso[1], POSES.ride.torso[1], on);
+    p.head[1] = lerp(p.head[1], POSES.ride.head[1], on);
+    return p;
+}
+
+// Strap in on the move: tip the board flat, hop both boots onto it and let
+// it slide, bend right over and ratchet the front binding, then the back
+// one, still rolling, then stand up into his stance.
+function strapDropIn(out, t, time) {
+    const p = Object.assign(out, standingPose());
+    if (t < 0.3) {
+        // Tip it over from standing on its tail to flat beside him.
+        const k = ease(t / 0.3);
+        readyPose(p, time);
+        _qt.copy(UPRIGHT).slerp(_qa.identity(), k);
+        placeBoard(p, _qt, [0, 0, 0], _a.set(lerp(0.42, 0, k), lerp(0.8, 0, k) + Math.sin(Math.PI * k) * 0.1, lerp(-0.05, 0, k)));
+        if (k > 0.7) { p.lGrab = 0; p.lHandAim = 0; p.lCurl = 0; set3(p.lHand, 0.3, 0.7, -0.35); }
+        // Step back off its heel edge, bending down with it.
+        p.lFoot[0] = lerp(p.lFoot[0], -0.3, k); p.rFoot[0] = lerp(p.rFoot[0], -0.3, k);
+        p.hip[0] = lerp(0, -0.2, k); p.hip[1] -= 0.1 * k;
+        p.torso[2] -= 0.35 * k;
+        p.head[2] -= 0.4 * k;
+        return p;
+    }
+    set3(p.board, 0, 0, 0); set3(p.boardRot, 0, 0, 0);
+    p.lGrab = p.rGrab = 0;
+    set3(p.knee, 1, 0.35, 0);
+    if (t < 0.5) {
+        // Hop both boots onto it, into the bindings.
+        const k = ease((t - 0.3) / 0.2);
+        const hop = Math.sin(Math.PI * k);
+        for (const [f, b, z0] of [[p.lFoot, BIND[0], -0.21], [p.rFoot, BIND[1], 0.21]])
+            set3(f, lerp(-0.3, b[0], k), b[1] + hop * 0.18, lerp(z0, b[2], k));
+        p.hip[0] = -0.2 + 0.08 * k; p.hip[1] = 0.8 + hop * 0.12;
+        p.torso[2] = -0.35;
+        set3(p.lHand, 0.25, 0.85, -0.5); set3(p.rHand, 0.1, 0.85, 0.5);
+        p.free = 1 - clamp01((k - 0.8) / 0.2);
+        return p;
+    }
+    p.free = 0;
+    // Bent right over at the waist, hips back over the heels, ratcheting:
+    // front binding, then back. Then stand up into the crouch, rolling.
+    const end = POSES.crouch;
+    const bend = ease(clamp01((t - 0.5) / 0.2)) * (1 - ease(clamp01((t - 1.33) / 0.35)));
+    const back = t > 1.02;
+    const zb = back ? 0.27 : -0.27;
+    const pump = Math.abs(Math.sin((t - 0.7) * Math.PI * 7)) * 0.07 * clamp01((t - 0.7) / 0.05) * (t < 1.33 ? 1 : 0);
+    const up = ease(clamp01((t - 1.33) / 0.35));
+    set3(p.hip, lerp(-0.12, -0.2, bend), lerp(end.hip[1], 0.7, bend), lerp(end.hip[2], 0.04, bend));
+    p.torso[2] = lerp(end.torso[2], -1.2, bend);
+    p.torso[1] = lerp(POSES.ride.torso[1], back ? -0.2 : 0.25, bend);
+    p.head[1] = lerp(POSES.ride.head[1], 0, bend);
+    p.head[2] = lerp(0.05, -0.55, bend);
+    const reach = clamp01((t - 0.62) / 0.12) * (1 - up);
+    set3(p.lHand, lerp(end.lHand[0], 0.06, reach), lerp(end.lHand[1], 0.3 + pump, reach), lerp(end.lHand[2], zb - 0.07, reach));
+    set3(p.rHand, lerp(end.rHand[0], 0.12, reach), lerp(end.rHand[1], 0.34, reach), lerp(end.rHand[2], zb + 0.07, reach));
     return p;
 }
