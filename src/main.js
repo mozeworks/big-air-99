@@ -341,12 +341,12 @@ function game() {
     }
 
     // -------------------------------------------------------- input
-    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, shifty: false, boostKey: false, boost: false };
+    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, shifty: false, stalefish: false, boostKey: false, boost: false };
     const KEYS = {
         ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
         ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
         // Left hand steers (WASD, arrows also work), right hand grabs.
-        Space: 'jump', KeyH: 'method', KeyJ: 'indy', KeyK: 'tail', KeyL: 'shifty',
+        Space: 'jump', KeyH: 'method', KeyJ: 'indy', KeyK: 'tail', KeyL: 'shifty', Semicolon: 'stalefish',
         ShiftLeft: 'boostKey', ShiftRight: 'boostKey',
     };
     // Cmd+C, Ctrl+S and friends belong to the browser, not the game.
@@ -838,7 +838,7 @@ function game() {
     // -------------------------------------------------------- demo
     // ?demo — rides the line by itself: pops the lip, holds a method and
     // lets go before touchdown. ?demo=late holds it too long, on purpose.
-    // ?demo=indy|tail|shifty picks the grab, ?demo=flip throws a
+    // ?demo=indy|tail|shifty|stalefish picks the grab, ?demo=flip throws a
     // backflip method, ?demo=badflip under-rotates one.
     const demo = params.has('demo');
     const demoMode = params.get('demo') || '';

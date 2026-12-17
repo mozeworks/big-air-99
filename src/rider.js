@@ -358,6 +358,9 @@ const INDY_GRIP = { rHandAim: 1, rFingers: [0.06, -1.05, -0.06], rPalm: [-1.05, 
 // in from the end of the kicked-up tail, knuckles wrapped round the end,
 // fingers curled under onto the base. Found with a search in tools/grab-studio.html.
 const TAIL_GRIP = { rHandAim: 1, rFingers: [0.742, -2.621, 1.295], rPalm: [0.041, -1.285, -0.519], rCurl: 1.122, rGrabPt: [-0.074, 0.142, 0.752] };
+// Stalefish grip: back hand reaches behind the back leg and clamps the heel
+// edge just inside the back binding, thumb on the topsheet, fingers under.
+const STALE_GRIP = { rHandAim: 1, rFingers: [0.662, -4.358, -1.287], rPalm: [0.495, 0.917, -0.49], rCurl: 0.72, rGrabPt: [-0.172, 0.109, 0.17] };
 
 export const POSES = {
     // Athletic stance, strong and loaded: sat down into the board with the
@@ -442,7 +445,7 @@ export const POSES = {
     methodGrab: {
         hip: [-0.351, 0.877, 0.04], torso: [-0.52, -0.162, 0.056], twist: 0.11, head: [0, 0.9, -0.35],
         board: [0.078, 0.371, -0.02], boardRot: [0.192, -0.005, -0.149],
-        lHand: [0, 0.7, -0.2], rHand: [-0.15, 1.95, 0.3],
+        lHand: [0, 0.7, -0.2], rHand: [0.12, 1.27, 0.263],
         lGrab: 1, grabPt: [-0.161, 0.105, -0.372], knee: [1, 0.2, 0], kneeBoard: 1,
         lHandAim: 1,
         lFingers: [-0.106, -3.027, -0.325],
@@ -450,30 +453,34 @@ export const POSES = {
         lCurl: 1.161,
         kneeSplay: [-0.1, 0.1],
         lElbow: [-1.2, -1, -0.5],
-        rElbow: [0.25, -0.95, 0.96],
+        rElbow: [0.25, -0.95, 0.83],
         rHandAim: 1,
-        rFingers: [-0.05, 1, 0],
+        rFingers: [1.07, 0.1, 0],
         rPalm: [0.89, 0.03, -0.02],
         rCurl: 1.05,
     },
-    // Method in full tweak: laid right out sideways toward the heel side,
-    // board kicked up and back, grab arm straight to the heel edge touching
-    // the front boot, free arm up. Posed in the grab studio.
+    // Method in full tweak (from the user's reference photos): board swung
+    // across the hill, heel edge up, base facing straight DOWN the hill so a
+    // camera looking up the hill sees the whole base graphic. He looks down
+    // the hill over the heel edge, grab arm straight to the heel edge by the
+    // front boot, free arm up counterbalancing.
     methodTweak: {
-        hip: [0.067, 1.226, 0.191], torso: [-0.438, 0.12, 1.02], twist: 0.56, head: [0, 0.9, -0.55],
-        board: [-0.17, 0.47, -0.05], boardRot: [0.69, -0.46, -0.5],
-        lHand: [-0.02, 0.7, -0.2], rHand: [-0.36, 2.02, 0.05],
-        lGrab: 1, grabPt: [-0.162, 0.103, -0.375], knee: [1, -0.2, 0],
+        hip: [0.24, 1.082, 0.724], torso: [-0.469, -0.441, -0.478], twist: 0.725, head: [0.206, 0.857, -0.051],
+        board: [0.12, 0.69, 0.08], boardRot: [1.44, -1.33, -0.28],
+        lHand: [0, 0.68, -0.2], rHand: [1.03, 1.77, 0.7],
+        lGrab: 1, grabPt: [-0.14, 0.1, -0.375], knee: [1, -0.192, 0],
         rGrabPt: [0.11, 0.04, 0.05],
-        kneeSplay: [-0.06, 0.36],
-        lElbow: [-1.36, -1, -0.5],
-        rElbow: [0.25, -0.95, 0.96],
+        kneeSplay: [-0.58, 0.856],
+        lElbow: [-1.27, -1, -0.5],
+        rElbow: [-0.18, 0.33, 0.47],
         lHandAim: 1,
-        rFingers: [-0.05, 1, 0],
-        rPalm: [0.89, 0.03, -0.02],
-        rCurl: 1.05,
-        lFingers: [-0.095, -3.016, -0.663],
-        lPalm: [0.767, -1.262, 0.299],
+        // Free arm: yoga side-bend arc up beside the head and over the top
+        // toward the grab side, soft elbow, hand open flat, palm down.
+        rFingers: [0.48, 0.81, -0.43],
+        rPalm: [0.09, -0.53, -0.1],
+        rCurl: 0.15,
+        lFingers: [-0.02, -2.796, -0.7],
+        lPalm: [1.23, -0.73, 0.2],
         lCurl: 1.205,
         rHandAim: 1,
     },
@@ -492,16 +499,16 @@ export const POSES = {
         ...INDY_GRIP,
         lElbow: [0.03, -0.6, -0.08],
     },
-    // Held: front leg boned out straight (~94%), pushing the board down and
-    // out below him (nose ~6° down), back knee still bent with the arm around
-    // the outside. To reach the board he leans toward the tail and twists into
-    // the grab hand; front arm lifts. Found with a search in the ?pose viewer
-    // against the live rig (hand on board, knees clear of deck and chest).
+    // Held (from the user's reference photos): board shoved out to the toe
+    // side, front leg boned near straight, back knee tucked and driven toward
+    // the nose so the grab arm passes BEHIND it (tail side) -- an arm ahead
+    // of the back knee is bad style. Hips back, chest upright and twisted
+    // against the board, free arm straight up and back on the far side.
     indyTweak: {
-        hip: [-0.125, 1.008, -0.281], torso: [0.9, 0.05, -0.45], twist: 0.1, head: [-0.25, 0.35, -0.25],
-        board: [0.4, 0.433, 0.05], boardRot: [-0.235, -0.9, 0.415],
-        lHand: [0.92, 2.1, -0.6], rHand: [0.3, 0.6, 0.1],
-        rGrab: 1, knee: [1.2, 0.5, -0.2], kneeBoard: 1, kneeSplay: [-0.9, -0.2], rElbow: [0.3, -0.5, 1],
+        hip: [-0.341, 0.397, -0.045], torso: [0.413, 0.084, 0.061], twist: 0.658, head: [-0.25, 0.35, -0.25],
+        board: [0.45, 0.285, 0.199], boardRot: [0.182, -0.698, 1.132],
+        lHand: [-0.964, 1.95, -0.07], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [0.682, 0.35, 0], kneeBoard: 1, kneeSplay: [-0.583, -0.943], rElbow: [0.3, -0.5, 1],
         ...INDY_GRIP,
         lElbow: [-0.03, -0.99, -0.53],
         lFingers: [-0.03, 0.44, 0],
@@ -558,6 +565,25 @@ export const POSES = {
         lPalm: [0.56, 0.13, -0.1],
         lCurl: 0.83,
     },
+    // Stalefish: back hand reaches round BEHIND the back leg to the heel
+    // edge just inside the back binding; front hand free. Grab: the plain
+    // version, knees bent. Tweak (from the user's photo): body upright, board
+    // kicked out with the TAIL pulled up high (~46 deg) so the back foot comes
+    // up to the hand, back leg long, front knee bent, free arm straight up.
+    stalefishGrab: {
+        hip: [-0.1, 0.949, -0.09], torso: [0.873, 0.237, 0.26], twist: -0.207, head: [0, 0.9, -0.3],
+        board: [0.1, 0.34, 0.095], boardRot: [-0.109, 0, -0.143],
+        lHand: [0.5, 1.3, -0.6], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [0, 0],
+        ...STALE_GRIP,
+    },
+    stalefishTweak: {
+        hip: [-0.093, 0.84, -0.162], torso: [0.302, -0.065, -0.164], twist: 0.03, head: [0, 0.9, -0.3],
+        board: [0.248, 0.64, 0.566], boardRot: [-0.81, 0.12, 0.29],
+        lHand: [0.3, 2.25, -0.35], rHand: [0.3, 0.6, 0.1],
+        rGrab: 1, knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [-0.741, 0.425],
+        ...STALE_GRIP,
+    },
     // Balled up for flips.
     flipTuck: {
         hip: [-0.175, 0.976, 0], torso: [0, 0.2, -0.5], head: [0, 0.8, -0.4],
@@ -606,6 +632,7 @@ export const GRABS = {
     indy: ['indyGrab', 'indyTweak'],
     tail: ['tailGrab', 'tailTweak'],
     shifty: ['shiftyGrab', 'shiftyTweak'],
+    stalefish: ['stalefishGrab', 'stalefishTweak'],
 };
 
 export function clonePose(p) {
