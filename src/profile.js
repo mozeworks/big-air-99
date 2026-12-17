@@ -2,8 +2,14 @@
 // (meters, s = -z in world space). It's built by integrating a grade curve, so
 // every transition — the kicker ramp, the knuckle, the landing — is a smooth arc.
 
+import { IS_PIPE } from './level.js';
+
+// A spot on no course: features this level doesn't have are parked here, so
+// every range check against them just comes up empty.
+const OFF = -1e4;
+
 // [s, grade] control points. Grade is dy/ds: negative is downhill.
-export const GRADE_POINTS = [
+const BIGAIR_GRADES = [
     [-40, -0.04],
     [18, -0.04],    // start deck
     [42, -0.44],    // drop-in
@@ -36,19 +42,35 @@ export const GRADE_POINTS = [
     [695, -0.08],   // comes ~30 m after the chute, before you can slow down
 ];
 
-export const LIP_S = 206.5;
-export const KICKER_START_S = 184;
-export const KNUCKLE_S = 224;
-export const SWEET_SPOT = [240, 318];
-export const LIP2_S = 393;
-export const CLIFF_S = 556;
+// The halfpipe level: a start deck, a steep drop-in, then a long superpipe on
+// a steady ~17° pitch (contest pipes run 16-18°), and a flat runout to the
+// finish where the announcer waits.
+const PIPE_GRADES = [
+    [-40, -0.04],
+    [10, -0.04],    // start deck
+    [22, -0.38],    // drop-in
+    [40, -0.38],
+    [52, -0.30],    // into the pipe
+    [232, -0.30],
+    [250, -0.13],   // out the bottom, runout to the finish
+    [300, -0.10],
+    [340, -0.04],
+];
+export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : BIGAIR_GRADES;
+
+export const LIP_S = IS_PIPE ? OFF : 206.5;
+export const KICKER_START_S = IS_PIPE ? OFF : 184;
+export const KNUCKLE_S = IS_PIPE ? OFF : 224;
+export const SWEET_SPOT = IS_PIPE ? [OFF, OFF] : [240, 318];
+export const LIP2_S = IS_PIPE ? OFF : 393;
+export const CLIFF_S = IS_PIPE ? OFF : 556;
 // Left side of the run (x < CLIFF_X): instead of rolling into the chute,
 // a flat ledge carries on until it ends in a rock face.
-export const LEDGE_START_S = 545;
+export const LEDGE_START_S = IS_PIPE ? OFF : 545;
 export const CLIFF_X = -3;
 // Things worth announcing on the HUD and pointing the photo cam at.
 // maxKmh is the fastest you can hit it and still land it (from the sim).
-export const FEATURES = [
+export const FEATURES = IS_PIPE ? [] : [
     // Only in the middle of the run (x ± hw), and too small for the photo cam.
     { id: 'minikicker', name: 'MINI KICKER', lip: 58, maxKmh: 80, x: 0, hw: 4.2, photo: false },
     { id: 'kicker', name: 'KICKER', lip: LIP_S, maxKmh: 95 },
@@ -59,7 +81,8 @@ export const FEATURES = [
 // A quick little kicker on the drop-in hill, centered on the run: a ramp that
 // curves up to the lip, then a short steep back face. Its sides ease off into
 // the slope so it reads as a built jump, not a wall.
-export const MINI = { s0: 51, lip: 58, back: 2.2, x: 0, hw: 4.2, edge: 1.6, rise: 1.5 };
+export const MINI = IS_PIPE ? { s0: OFF, lip: OFF, back: 0, x: 0, hw: 0, edge: 1, rise: 0 }
+    : { s0: 51, lip: 58, back: 2.2, x: 0, hw: 4.2, edge: 1.6, rise: 1.5 };
 export function miniKickerHeight(x, s) {
     if (s <= MINI.s0 || s >= MINI.lip + MINI.back) return 0;
     const side = Math.min(1, Math.max(0, (MINI.hw - Math.abs(x - MINI.x)) / MINI.edge));
@@ -70,27 +93,42 @@ export function miniKickerHeight(x, s) {
 }
 
 // A straight rail on the run-in, right of center. Ollie onto it.
-export const RAIL = { x: 7, s0: 80, s1: 108, height: 0.45 };
+export const RAIL = { x: 7, s0: IS_PIPE ? OFF : 80, s1: IS_PIPE ? OFF : 108, height: 0.45 };
 
 // Quarter pipe along the left side of the first hill. The wall starts at
 // x0 and rises to the left: a circular transition of radius R up to maxDeg,
 // then a flat deck you can ride along, then a back slope down into the
 // trees. Height fades in over rampTop at the top end, so you can roll up onto
 // the deck from the start, and fades out over rampBot at the bottom end.
-export const QP = { s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 };
-QP.topD = QP.R * Math.sin(QP.maxDeg * Math.PI / 180);      // ~4.4 m out to the coping
-QP.height = QP.R * (1 - Math.cos(QP.maxDeg * Math.PI / 180)); // ~3.7 m tall
+// side -1: the wall rises toward -x (on the left); +1: toward +x.
+function wall(w) {
+    w.topD = w.R * Math.sin(w.maxDeg * Math.PI / 180);       // out to the coping
+    w.height = w.R * (1 - Math.cos(w.maxDeg * Math.PI / 180)); // how tall
+    return w;
+}
+export const QP = wall(IS_PIPE
+    ? { side: -1, s0: OFF, s1: OFF, rampTop: 1, rampBot: 1, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 }
+    : { side: -1, s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 });  // ~4.4 m out to the coping, ~3.7 m tall
+// The superpipe: two walls facing each other across a 17 m flat bottom,
+// ~6.5 m (22 ft) tall, 84° at the coping, 4 m decks on top.
+const PIPE_WALL = { s0: 48, s1: 240, rampTop: 12, rampBot: 16, R: 7.4, maxDeg: 84, deck: 4, back: 0.75 };
+export const PIPE = { ...PIPE_WALL, flat: 8.5, ...wall({ ...PIPE_WALL }) };
+// Every wall on this level, for the terrain and the wall physics.
+export const WALLS = IS_PIPE
+    ? [wall({ ...PIPE_WALL, side: -1, x0: -PIPE.flat }), wall({ ...PIPE_WALL, side: 1, x0: PIPE.flat })]
+    : [QP];
 // One spot where the wall keeps going up past the deck: a tombstone.
-export const TOMBSTONE = { s: 100, halfW: 5, h: 2.2, top: 0.6 };
+export const TOMBSTONE = { s: IS_PIPE ? OFF : 100, halfW: 5, h: 2.2, top: 0.6 };
 // A rail on the deck, parallel to the coping.
-export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: 56, s1: 80, height: 0.45 };
+export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: IS_PIPE ? OFF : 56, s1: IS_PIPE ? OFF : 80, height: 0.45 };
 
 // Out of bounds. Between the groomed run and the rope line you can explore
 // the trees; past the rope (or off either end of the course) is bear country.
-export const BOUNDS = { x: 40, sMin: -30, sMax: 685, warn: 6 };
-export const COURSE_HALF_WIDTH = 16;
 export const S_MIN = -40;
-export const S_MAX = 695;
+export const S_MAX = IS_PIPE ? 340 : 695;
+export const BOUNDS = { x: 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
+// The pipe level's groomed width takes in both decks.
+export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : 16;
 // Cross this on your board and the run's complete.
 export const FINISH_S = S_MAX - 40;
 
@@ -117,8 +155,8 @@ function gradeAt(s) {
         table.push(y);
         y += gradeAt(s + STEP / 2) * STEP;
     }
-    // Put the lip at a round elevation so numbers are readable.
-    const lipY = table[Math.round((LIP_S - S_MIN) / STEP)];
+    // Put the lip (the pipe's top end) at a round elevation so numbers are readable.
+    const lipY = table[Math.round(((IS_PIPE ? PIPE.s0 : LIP_S) - S_MIN) / STEP)];
     for (let i = 0; i < table.length; i++) table[i] -= lipY;
 })();
 
@@ -141,7 +179,11 @@ export function profileGrade(s) {
 // so it comes out of the landing pointing down the hill, and at sOut the
 // floor carries on as a short kicker that pops you out over the landing.
 // grades: [s, grade] along the floor, eased between points.
-export const TUBE = {
+export const TUBE = IS_PIPE ? {
+    x: 9, hw: 1.7, R: 2.1, roof: 3.7,
+    s0: OFF, sIn: OFF, sOut: OFF, sLip: OFF,
+    grades: [[OFF, 0]],
+} : {
     x: 9, hw: 1.7, R: 2.1, roof: 3.7,
     s0: 160, sIn: 200, sOut: 236, sLip: 239.5,
     grades: [[160, -0.12], [170, -0.15], [214, -0.15], [236, -0.58], [239.5, -0.4]],
@@ -206,10 +248,18 @@ export function inTubePipe(x, s, y) {
 const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const TAN_MAX = Math.tan(QP.maxDeg * Math.PI / 180);
 
-// Height of the quarter pipe above the run at (x, s); 0 away from it.
+// How far (x, s) is into wall w, past the foot of its transition.
+export function wallDepth(w, x) { return w.side < 0 ? w.x0 - x : x - w.x0; }
+
+// Height of the quarter pipe / halfpipe walls above the run at (x, s); 0 away from them.
 export function qpHeight(x, s) {
+    let h = 0;
+    for (const w of WALLS) h = Math.max(h, wallHeight(w, x, s));
+    return h;
+}
+function wallHeight(QP, x, s) {
     if (s <= QP.s0 || s >= QP.s1) return 0;
-    const d = QP.x0 - x;  // how far into the wall
+    const d = wallDepth(QP, x);  // how far into the wall
     if (d <= 0) return 0;
     let y;
     if (d < QP.topD) y = QP.R - Math.sqrt(QP.R * QP.R - d * d);
@@ -217,7 +267,7 @@ export function qpHeight(x, s) {
     // Tombstone: the wall carries on at the same angle above the deck, a
     // thin slab with a rounded top, then drops back down to the deck.
     const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
-    if (Math.abs(u) < 1 && d > QP.topD) {
+    if (QP === WALLS[0] && !IS_PIPE && Math.abs(u) < 1 && d > QP.topD) {
         const e = TOMBSTONE.h * (1 - u ** 4) ** 2;
         const back = QP.topD + 2 * TOMBSTONE.h / TAN_MAX + TOMBSTONE.top;
         const ext = Math.min(e, (d - QP.topD) * TAN_MAX, (back - d) * TAN_MAX);
@@ -227,9 +277,21 @@ export function qpHeight(x, s) {
     return y * env;
 }
 
-// On the quarter pipe (wall or deck), where steep ground is meant to be ridden.
+// On a quarter pipe / halfpipe wall or deck, where steep ground is meant to be ridden.
 export function inQuarterPipe(x, s) {
-    return s > QP.s0 && s < QP.s1 && x < QP.x0 + 0.5 && x > QP.x0 - QP.topD - QP.deck - 1.5;
+    return !!wallAt(x, s);
+}
+export function wallAt(x, s) {
+    for (const w of WALLS) {
+        if (s <= w.s0 || s >= w.s1) continue;
+        const d = wallDepth(w, x);
+        if (d > -0.5 && d < w.topD + w.deck + 1.5) return w;
+    }
+    return null;
+}
+// Inside the halfpipe (between or on its walls), on the pipe level.
+export function inHalfpipe(x, s) {
+    return IS_PIPE && s > PIPE.s0 && s < PIPE.s1 && Math.abs(x) < PIPE.flat + PIPE.topD + PIPE.deck;
 }
 
 // Extra height of the ledge above the chute at s (0 outside the ledge).

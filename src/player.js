@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
+import { IS_PIPE } from './level.js';
+import { qpHeight } from './profile.js';
+import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, wallAt, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
@@ -57,6 +59,7 @@ const NO_INPUT = { left: false, right: false, up: false, down: false, jump: fals
 const STUCK_TIME = 8, STUCK_GAIN = 3, STUCK_SIDEWAYS = 8;
 // Quarter pipe airs: how far out from the coping you come back down (m),
 // so you drop back into the transition instead of landing on the deck.
+const PUMP_ACC = 1.3;   // halfpipe pump, m/s² on a steep bit of wall
 const QP_DRIFT = 0.35;
 // Coming out of the tube: counts as a feature for the photo cam.
 const TUBE_FEATURE = { id: 'tube', name: 'TUBE', lip: TUBE.sLip };
@@ -284,6 +287,11 @@ export class Player {
         }
         // Skating at the start deck.
         if (input.up && speed < 5) v.addScaledVector(this.forward(this._a), 2.5 * h);
+        // Halfpipe pump: coming down a wall the rider drives the board into
+        // the transition and comes out faster than gravity alone gives him
+        // (tuck, W, to pump harder). Without it every hit loses height.
+        if (IS_PIPE && qp && v.y < -0.5 && n.y < 0.985 && speed > 2)
+            v.addScaledVector(this._a.copy(v).normalize(), (input.up ? PUMP_ACC * 2.4 : PUMP_ACC) * Math.min(1, (1 - n.y) * 2.5) * h);
         // Boost: a shove along the way you're already going.
         if (input.boost && speed > 1) v.addScaledVector(this._a.copy(v).normalize(), BOOST_ACC * h);
 
@@ -362,7 +370,9 @@ export class Player {
             || (this.s > TUBE.sOut && this.s < TUBE.sLip + 1.5 && Math.abs(this.pos.x - TUBE.x) < TUBE.hw + 0.6 ? TUBE_FEATURE : null);
         // Off the top of the quarter pipe wall, going up.
         const qp = this.inQP && this.normal.y < 0.6 && this.vel.y > 1;
-        this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp };
+        // Off a halfpipe wall (it may taper away under you at the bottom of the pipe).
+        const wallAir = IS_PIPE && this.inQP;
+        this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp, wallAir };
         // The big jumps hang (not the mini kicker, the quarter pipe or the tube).
         this.bigAir = !qp && !!feature && ['kicker', 'stepdown', 'cliff'].includes(feature.id);
         this.qpAir = qp ? this.qpLipSnap() : null;
@@ -381,7 +391,9 @@ export class Player {
         const upYaw = Math.atan2(-flat.x, -flat.z);   // travel going up the wall
         const downYaw = Math.atan2(flat.x, -flat.z);  // travel coming back down
         const vy = this.vel.y;
-        this.vel.x = QP_DRIFT * G / (2 * vy);
+        // Drift back over the transition: away from the wall you're on
+        // (the wall's slope tips the normal toward the middle of the pipe).
+        this.vel.x = Math.sign(n.x || 1) * QP_DRIFT * G / (2 * vy);
         return {
             n: n.clone(), vy0: vy, T: 2 * vy / G,
             corr: wrapAngle(downYaw + Math.PI - upYaw), applied: 0,
@@ -408,6 +420,19 @@ export class Player {
         this.spinVel += (targetSpin - this.spinVel) * Math.min(1, (steer ? 9 : 5) * h);
         this.yaw += this.spinVel * h;
         this.spin += this.spinVel * h;
+        // Coming down off a pipe wall air with no wall under you (where the
+        // walls taper away at the bottom): the board swings round to line up
+        // with where you're going, as the air to fakie would on the wall.
+        if (this.takeoff?.wallAir && !steer && v.y < 0 && qpHeight(this.pos.x, this.s) < 0.5) {
+            if (this.qpAir) this.qpAir.applied = this.qpAir.corr;
+            const hv = Math.hypot(v.x, v.z);
+            if (hv > 1) {
+                const along = Math.atan2(-v.x, -v.z);
+                let d = wrapAngle(along - this.yaw);
+                if (Math.abs(d) > Math.PI / 2) d = wrapAngle(d + Math.PI);   // ride out fakie if that's closer
+                this.yaw += d * Math.min(1, 4 * h);
+            }
+        }
         const qa = this.qpAir;
         if (qa && Math.abs(qa.applied) < Math.abs(qa.corr)) {
             let d = qa.corr * h / Math.max(0.4, qa.T * 0.85);
@@ -733,8 +758,9 @@ export class Player {
         const s = Math.min(S_MAX - 45, Math.max(BOUNDS.sMin + 5, this.s));
         const edge = COURSE_HALF_WIDTH - 2;
         let x = Math.min(edge, Math.max(-edge, this.pos.x));
-        // Not halfway up the quarter pipe wall: at its foot.
-        if (s > QP.s0 && s < QP.s1) x = Math.max(x, QP.x0 + 1);
+        // Not halfway up a quarter pipe / halfpipe wall: at its foot.
+        const wl = wallAt(x, s);
+        if (wl) x = wl.side < 0 ? Math.max(x, wl.x0 + 1) : Math.min(x, wl.x0 - 1);
         // Went down in the tube: get up in the tube, clear of its walls.
         const inPipe = inTubePipe(this.pos.x, s, this.pos.y);
         if (inPipe) x = Math.min(TUBE.x + TUBE.hw - 0.5, Math.max(TUBE.x - TUBE.hw + 0.5, x));
@@ -1212,6 +1238,7 @@ export class Player {
             else if (input.up && this.state === 'ride') base = POSES['tuck' + fk];
             const crouch = Math.max(this.charge, this.compress);
             blendPose(target, base, POSES['crouch' + fk], crouch);
+            this.poseHook?.(target);     // a finish scene can take over an arm (the trophy)
             rider.blendTo(target, 12, dt);
         }
         rider.update(time);

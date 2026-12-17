@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 // Once in a long while the whole hill lets go above you. A wall of snow comes
 // down the run: stay ahead of it to the finish, or that's it.
+import { IS_PIPE } from './level.js';
+
 export const AVALANCHE_CHANCE = 0.04;      // of a run having one
 const FROM_S = 130, TO_S = 380;            // where on the run it lets go
 const HEAD_START = 75;                     // how far above you it starts (m)
@@ -74,7 +76,8 @@ export class Avalanche {
 
     // New run: decide now whether (and where) it goes.
     reset(chance = AVALANCHE_CHANCE) {
-        this.at = Math.random() < chance ? FROM_S + Math.random() * (TO_S - FROM_S) : null;
+        // Never in the halfpipe.
+        this.at = !IS_PIPE && Math.random() < chance ? FROM_S + Math.random() * (TO_S - FROM_S) : null;
         this.active = false;      // on its way down
         this.caught = false;      // got you
         this.front = 0;           // its leading edge, in metres down the run
