@@ -1232,8 +1232,13 @@ export class Player {
             } else if (Math.abs(this.flipVel) > 1.5) {
                 rider.blendTo(POSES.flipTuck, 10, dt);
             } else {
-                // Just let go of a grab: ease the board back, not snap it.
-                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], (this.sinceGrab ?? 9) < 0.5 ? 4.5 : 10, dt);
+                // Let go of a grab: the board comes back in under the feet,
+                // lined up with where you're going, quickly but not in one
+                // frame; faster still with the snow coming up, so it's
+                // straight for the landing even if you let go late.
+                const coming = this.vel.y < 0 ? this.heightAboveGround / Math.max(1, -this.vel.y) : 9;   // ~seconds to the snow
+                const rate = coming < 0.45 ? 16 : (this.sinceGrab ?? 9) < 0.5 ? 8 : 10;
+                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], rate, dt);
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
