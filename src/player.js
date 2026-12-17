@@ -1121,6 +1121,28 @@ export class Player {
 
     // ------------------------------------------------------------ visuals
 
+    // The ollie, from reference sequences: he springs up tall and the nose
+    // snaps up first, the board pivoting about the back foot, so the front
+    // knee drives up while the back leg is still long. Then the tail follows:
+    // the board levels out and comes up under him, both knees tucked, arms
+    // wide. With the snow coming up the legs reach down again to land.
+    // Riding fakie the tail leads, so it's the tail that snaps up.
+    olliePose(out, air, t, coming) {
+        blendPose(out, air, air, 0);
+        const power = 0.6 + 0.4 * (this.popPower ?? 1);
+        const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+        const snap = t < 0.07 ? sm(t / 0.07) : 1 - sm((t - 0.07) / 0.2);
+        const reach = coming < 0.35 ? sm(coming / 0.35) : 1;
+        const tuck = sm((t - 0.05) / 0.17) * reach;
+        const a = 0.5 * power * snap, sg = this.switchStance ? -1 : 1;
+        const piv = 0.27;           // back binding (front binding riding fakie)
+        out.boardRot[0] += sg * a;
+        out.board[1] += piv * Math.sin(a) + 0.12 * power * tuck;
+        out.board[2] += sg * piv * (1 - Math.cos(a));
+        out.hip[1] += 0.08 * snap;
+        return out;
+    }
+
     syncVisual(dt, input, time = 0, eff = this.body.effects) {
         const rider = this.rider;
         const root = rider.root;
@@ -1204,9 +1226,12 @@ export class Player {
             // An ollie snaps the leading end up for the first tenth of a
             // second whatever the slope does; a kicker adds its own angle.
             const t = this.airTime;
-            const pop = this.popped ? 0.38 * Math.min(1, t / 0.08) : 0;
-            const rise = Math.max(0, Math.atan2(this.vel.y, hv)) * Math.max(0, along);
-            const pitchTarget = qa ? 0 : Math.min(0.5, Math.max(pop, rise * 0.9)) * Math.max(0, Math.min(1, (0.42 - t) / 0.27));
+            // An ollie on the flat doesn't tip the rider at all: the board
+            // does its own nose-up snap under him (olliePose). Popping off
+            // a kicker still takes the kicker's angle.
+            const flatOllie = this.popped && !this.takeoff?.nearLip;
+            const rise = flatOllie ? 0 : Math.max(0, Math.atan2(this.vel.y, hv)) * Math.max(0, along);
+            const pitchTarget = qa ? 0 : Math.min(0.5, rise * 0.9) * Math.max(0, Math.min(1, (0.42 - t) / 0.27));
             this.airPitch = (this.airPitch || 0) + (pitchTarget - (this.airPitch || 0)) * Math.min(1, 12 * dt);
             const pitch = this.airPitch;
             // Quarter pipe air: start laid back against the wall, come upright
@@ -1238,7 +1263,9 @@ export class Player {
                 // straight for the landing even if you let go late.
                 const coming = this.vel.y < 0 ? this.heightAboveGround / Math.max(1, -this.vel.y) : 9;   // ~seconds to the snow
                 const rate = coming < 0.45 ? 16 : (this.sinceGrab ?? 9) < 0.5 ? 8 : 10;
-                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], rate, dt);
+                const air = POSES[this.switchStance ? 'airFakie' : 'air'];
+                if (this.popped && !qa && t < 1.5) rider.blendTo(this.olliePose(target, air, t, coming), t < 0.35 ? 30 : Math.max(rate, 14), dt);
+                else rider.blendTo(air, rate, dt);
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
