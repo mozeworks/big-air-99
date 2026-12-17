@@ -4,7 +4,9 @@ import {
     profileHeight, profileGrade, ledgeDelta, LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT,
     COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, LIP2_S, CLIFF_S, CLIFF_X, LEDGE_START_S, FEATURES, RAIL, BOUNDS,
     QP, TOMBSTONE, DECK_RAIL, MINI, miniKickerHeight, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
+    WALLS, PIPE, wallAt, wallDepth, inHalfpipe,
 } from './profile.js';
+import { IS_PIPE } from './level.js';
 
 const W = COURSE_HALF_WIDTH;
 const X_EXTENT = 70;
@@ -68,7 +70,7 @@ export function normalAt(x, z, out = _n) {
     return out.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
 }
 
-export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe, TUBE, tubeFloor, inTubePipe };
+export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe, TUBE, tubeFloor, inTubePipe, WALLS, PIPE, wallAt, wallDepth, inHalfpipe };
 export { LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT, W as COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, profileGrade, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, BOUNDS };
 
 // ---------------------------------------------------------------- mesh
@@ -88,15 +90,21 @@ function buildTerrainMesh() {
     const ds = 0.5;
     // Columns every 1.25 m, but much finer across the quarter pipe so the
     // transition, coping and tombstone are smooth and match the physics.
+    // (On the pipe level: across both walls of the halfpipe.)
     const xs = [];
-    const fineA = QP.x0 - QP.topD - QP.deck - 6, fineB = QP.x0 + 1;
-    const copeA = QP.x0 - QP.topD - 2 * TOMBSTONE.h / Math.tan(QP.maxDeg * Math.PI / 180) - TOMBSTONE.top - 0.3;
-    const copeB = QP.x0 - QP.topD + 0.6;
-    const tubeA = TUBE.x - TUBE.R - 2.5, tubeB = TUBE.x + TUBE.R + 2.5;
-    for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += 1.25) if ((x < fineA || x > fineB) && (x < tubeA || x > tubeB)) xs.push(x);
-    for (let x = tubeA; x <= tubeB + 1e-6; x += 0.15) xs.push(x);
-    for (let x = fineA; x <= fineB + 1e-6; x += 0.25) if (x < copeA || x > copeB) xs.push(x);
-    for (let x = copeA; x <= copeB + 1e-6; x += 0.08) xs.push(x);
+    const spans = [];   // [from, to, step], finest wins
+    for (const w of WALLS) {
+        const out = w.topD + w.deck + 6;
+        const lo = w.side < 0 ? w.x0 - out : w.x0 - 1, hi = w.side < 0 ? w.x0 + 1 : w.x0 + out;
+        spans.push([lo, hi, IS_PIPE ? 0.2 : 0.25]);
+        const cope = w.side < 0 ? w.x0 - w.topD : w.x0 + w.topD;
+        const extra = IS_PIPE ? 0.3 : 2 * TOMBSTONE.h / Math.tan(QP.maxDeg * Math.PI / 180) + TOMBSTONE.top + 0.3;
+        spans.push(w.side < 0 ? [cope - extra, cope + 0.6, 0.08] : [cope - 0.6, cope + extra, 0.08]);
+    }
+    if (!IS_PIPE) spans.push([TUBE.x - TUBE.R - 2.5, TUBE.x + TUBE.R + 2.5, 0.15]);
+    if (IS_PIPE) spans.push([-PIPE.flat - 1, PIPE.flat + 1, 0.5]);   // flat bottom
+    const stepAt = x => spans.reduce((st, [a, b, k]) => (x >= a && x <= b ? Math.min(st, k) : st), 1.25);
+    for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += stepAt(x)) xs.push(x);
     xs.sort((a, b) => a - b);
     const cols = xs.length;
     const rows = Math.round((S_MAX - S_MIN) / ds) + 1;
@@ -114,12 +122,13 @@ function buildTerrainMesh() {
 
             const d = Math.abs(x) - W;
             const qpH = qpHeight(x, s);
-            if (qpH > 0.02 && qpH >= lateral(x, s)) {
+            const wl = qpH > 0.02 ? wallAt(x, s) : null;
+            if (wl && qpH >= lateral(x, s)) {
                 // Quarter pipe: smooth packed snow, a dyed coping line,
                 // and a blue-ice tombstone with an orange top.
                 const n = normalAt(x, -s);
                 c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, (1 - n.y) * 1.4));
-                const dd = QP.x0 - x;
+                const QP = wl, dd = wallDepth(wl, x);
                 if (dd >= QP.topD - 0.05 && dd < QP.topD + 0.25) c.copy(LIP_DYE);
                 const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
                 if (Math.abs(u) < 1 && dd > QP.topD && qpH > QP.height + 0.15) {
@@ -154,6 +163,8 @@ function buildTerrainMesh() {
                 if (Math.abs(s - KNUCKLE_S) < 0.35) c.copy(BLUE_DYE);
                 if (Math.abs(s - SWEET_SPOT[0]) < 0.3 || Math.abs(s - SWEET_SPOT[1]) < 0.3) c.copy(BLUE_DYE);
                 if (Math.abs(Math.abs(x) - W) < 0.7) c.lerp(BLUE_DYE, 0.35);
+                // Pipe: a blue line down the middle of the flat bottom.
+                if (inHalfpipe(x, s) && Math.abs(x) < 0.12) c.lerp(BLUE_DYE, 0.6);
             }
             col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
         }
@@ -302,6 +313,89 @@ function buildSigns(scene, out) {
         grp.rotation.y = -side * 0.35;
         scene.add(grp);
         out.push({ group: grp, r: 1.3, h: 3.3 });
+    }
+}
+
+// A yellow course board on two posts (see buildSigns).
+function courseBoard(lines) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#ffd21f'; g.fillRect(0, 0, 256, 128);
+    g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 118);
+    g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const size = lines.length > 2 ? 30 : 38;
+    g.font = `italic 900 ${size}px Impact, 'Arial Black', sans-serif`;
+    lines.forEach((l, i) => g.fillText(l, 128, 64 + (i - (lines.length - 1) / 2) * (size + 4)));
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), new THREE.MeshBasicMaterial({ map: tex }));
+    board.position.y = 2.6;
+    const post = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5).translate(0, 1.3, 0);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
+    const grp = new THREE.Group();
+    const p1 = new THREE.Mesh(post, postMat); p1.position.x = -0.9;
+    const p2 = new THREE.Mesh(post, postMat); p2.position.x = 0.9;
+    grp.add(board, p1, p2);
+    return grp;
+}
+
+// The superpipe: signs at the top, orange flags all down both decks, and a
+// big banner across the top of the pipe.
+function buildPipeDressing(scene, out) {
+    for (const [s, side, lines] of [[2, 1, ['SUPERPIPE', '22 FT WALLS']], [2, -1, ['AIR OUT', 'BOTH WALLS']]]) {
+        const grp = courseBoard(lines);
+        const x = side * 9;
+        grp.position.set(x, heightAt(x, -s), -s);
+        grp.rotation.y = -side * 0.35;
+        scene.add(grp);
+        out.push({ group: grp, r: 1.3, h: 3.3 });
+    }
+    // Flags on the decks, a pace back from each coping.
+    const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 3, 5).translate(0, 1.5, 0);
+    const flagGeo = new THREE.PlaneGeometry(1.1, 0.7).translate(0.55, 2.6, 0);
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
+    const mats = [0xff5a1f, 0x2f6bff].map(c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }));
+    let i = 0;
+    for (let s = PIPE.s0 + 14; s < PIPE.s1 - 6; s += 16, i++) {
+        for (const side of [-1, 1]) {
+            const x = side * (PIPE.flat + PIPE.topD + 2.6);
+            const g = new THREE.Group();
+            g.add(new THREE.Mesh(poleGeo, poleMat));
+            const f = new THREE.Mesh(flagGeo, mats[i % 2]);
+            f.rotation.y = side > 0 ? Math.PI : 0;
+            g.add(f);
+            g.position.set(x, heightAt(x, -s), -s);
+            scene.add(g);
+        }
+    }
+    // Banner across the top of the pipe, high over the coping.
+    const z = -(PIPE.s0 + 6), span = PIPE.flat + PIPE.topD + 1.5;
+    const top = heightAt(span + 0.5, z) + 5;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024; canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#1b2638'; g.fillRect(0, 0, 1024, 128);
+    g.fillStyle = '#ff5a1f'; g.fillRect(0, 0, 1024, 10); g.fillRect(0, 118, 1024, 10);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = "italic 900 70px Impact, 'Arial Black', sans-serif";
+    g.fillStyle = '#7a0d10'; g.fillText("BIG AIR '99  SUPERPIPE", 516, 68);
+    g.fillStyle = '#ffd21f'; g.fillText("BIG AIR '99  SUPERPIPE", 512, 64);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 4;
+    const bannerGeo = new THREE.PlaneGeometry(span * 2, span * 2 * 128 / 1024);
+    for (const back of [false, true]) {
+        const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({ map: tex }));
+        banner.position.set(0, top, z + (back ? -0.02 : 0.02));
+        if (back) banner.rotation.y = Math.PI;
+        scene.add(banner);
+    }
+    const pillarMat = new THREE.MeshLambertMaterial({ color: 0x333a46 });
+    for (const side of [-1, 1]) {
+        const x = side * span, y0 = heightAt(x, z);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.4, top - y0 + 1.2, 0.4), pillarMat);
+        pillar.position.set(x, (top + y0 + 1.2) / 2 - 0.3, z);
+        scene.add(pillar);
     }
 }
 
@@ -595,14 +689,14 @@ export function buildCourse(scene) {
     const terrain = buildTerrainMesh();
     scene.add(terrain);
     const trees = buildTrees(scene);
-    buildFlags(scene);
     const signs = [];
-    buildSigns(scene, signs);
+    if (IS_PIPE) buildPipeDressing(scene, signs);
+    else { buildFlags(scene); buildSigns(scene, signs); }
     buildBoundary(scene, signs);
     buildFinish(scene);
-    const rails = [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
+    const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
-    buildTube(scene);
+    if (!IS_PIPE) buildTube(scene);
     buildBackdrop(scene);
 
     // Bucket trees by downhill distance for cheap collision checks.

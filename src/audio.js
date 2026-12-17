@@ -565,6 +565,38 @@ export class Sound {
         [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(t + 0.1 + i * 0.11, 0.2, 0.1, 'square', f));
     }
 
+    // The announcer jabbering into his mic: quick syllables with a
+    // drawl, sliding about in pitch, for about `dur` seconds.
+    babble(dur) {
+        if (!this.ctx || !dur) return;
+        const t0 = this.now;
+        let t = t0 + 0.02;
+        const base = 150 + Math.random() * 25;
+        while (t < t0 + dur) {
+            const len = 0.06 + Math.random() * 0.09, p = base * (0.85 + Math.random() * 0.5);
+            const v = ['o', 'a', 'e'][Math.floor(Math.random() * 3)];
+            this.voice(t, len, 0.22, p, p * (0.8 + Math.random() * 0.3), v);
+            this.burst(t, 0.03, 0.04, 'bandpass', 2500, 3);                  // a consonant click on the mic
+            t += len + 0.015 + (Math.random() < 0.15 ? 0.12 : 0);           // the odd pause between words
+        }
+    }
+
+    // Him yelling at whoever threw that.
+    hey() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 0.32, 0.45, 260, 380, 'e');
+        this.voice(t + 0.36, 0.22, 0.3, 300, 210, 'a');
+    }
+
+    // A snowball hitting something: soft thump and a crumble of snow.
+    splat() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.burst(t, 0.12, 0.4, 'lowpass', 900, 1, 200);
+        this.burst(t + 0.02, 0.25, 0.15, 'bandpass', 3000, 1.5, 1200);
+    }
+
     // A happy dog: a couple of quick yips.
     bark(n = 2) {
         if (!this.ctx) return;

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { SnowTrails } from './snowtrails.js';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE } from './course.js';
+import { IS_PIPE, pipeUnlocked, unlockPipe, goToLevel, BEST_KEY } from './level.js';
 import { Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries, BoostArcs } from './fx.js';
 import { xraySVG } from './xray.js';
 import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
+import { Announcer } from './announcer.js';
 import { Herd } from './deer.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Sound } from './audio.js';
@@ -124,7 +126,7 @@ function game() {
     function breakCombo() { combo.mult = 1; combo.count = 0; combo.timer = 0; }
     let outran = false;
     let best = 0;
-    try { best = Number(localStorage.getItem('snowboard.best') || 0); } catch { }
+    try { best = Number(localStorage.getItem(BEST_KEY) || 0); } catch { }
 
     const FIGHT_CAM = 5;   // how far off the camera stands from a bear fight
     const cam = {
@@ -147,7 +149,7 @@ function game() {
                 // with the rider used to sit between the camera and them.)
                 powder.emit(p.pos, { x: v.x * 0.15, y: 1.0, z: v.z * 0.15 }, 22, 2.2, 1.4, 0.7);
                 spray.emit(p.pos, { x: v.x * 0.12, y: 1.5, z: v.z * 0.12 }, 6, 2.5, 2);
-                if (cam.cinematic && p.takeoff.feature.photo !== false) {
+                if (cam.cinematic && !IS_PIPE && p.takeoff.feature.photo !== false) {   // the pipe has its own cam
                     // A photographer standing off the side of the landing,
                     // shooting up at the apex against the sky.
                     const tApex = Math.max(0.4, v.y / 9.81);
@@ -303,18 +305,35 @@ function game() {
                 avalanche.stopAt(Math.min(avalanche.front + 40, FINISH_S - 24));
                 runScore += OUTRUN_POINTS;
             }
-            if (runScore > best) { best = runScore; try { localStorage.setItem('snowboard.best', String(best)); } catch { } }
+            if (runScore > best) { best = runScore; try { localStorage.setItem(BEST_KEY, String(best)); } catch { } }
+            // Big-air finish unlocks the halfpipe.
+            unlockedNow = !IS_PIPE && unlockPipe();
+            // Halfpipe: the prize money goes with the score.
+            payout = Math.max(500, Math.round(runScore * 0.25 / 50) * 50);
+            celebration.payout = payout;
             startCelebration(showRunComplete);
         },
     };
 
+    let payout = 0, unlockedNow = false;
     function showRunComplete() {
+        if (IS_PIPE) {
+            showPanel(`
+            <h1>SUPERPIPE CHAMP</h1>
+            <div class="big">${runScore.toLocaleString()} pts</div>
+            <p class="gear">PAYCHECK $${payout.toLocaleString()}</p>
+            <p>Best: ${best.toLocaleString()}</p>
+            <p class="keys"><b>ENTER</b> hike back up · <b>1</b> big air</p>`, false, 'finish');
+            return;
+        }
+        if (unlockedNow) toast('HALFPIPE UNLOCKED — press 2 to ride it');
         showPanel(`
             <h1>RUN COMPLETE</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
             ${outran ? `<p class="gear">OUTRAN THE AVALANCHE +${OUTRUN_POINTS.toLocaleString()}</p>` : ''}
             <p>Best: ${best.toLocaleString()}</p>
-            <p class="keys"><b>ENTER</b> hike back up</p>`, false, 'finish');
+            ${pipeUnlocked() ? '<p class="gear">HALFPIPE OPEN · press 2</p>' : ''}
+            <p class="keys"><b>ENTER</b> hike back up${pipeUnlocked() ? ' · <b>2</b> halfpipe' : ''}</p>`, false, 'finish');
     }
 
     const player = new Player(scene, course, body, events);
@@ -368,6 +387,14 @@ function game() {
         // Restart lives on Backspace, out of reach of the WASD hand.
         if (e.code === 'Backspace') { e.preventDefault(); restart(); }
         if (e.code === 'KeyG' && $('title').classList.contains('show') && !panelOpen()) setStance(!goofy);
+        // Level select: on the title card, or from the results screen.
+        const atTitle = $('title').classList.contains('show') && !panelOpen();
+        const atResults = $('panel').classList.contains('show') && player.finished;
+        if ((atTitle || atResults) && e.code === 'Digit1' && IS_PIPE) goToLevel('bigair');
+        if ((atTitle || atResults) && e.code === 'Digit2' && !IS_PIPE) {
+            if (pipeUnlocked()) goToLevel('pipe');
+            else toast('Halfpipe locked: finish a Big Air run first', true);
+        }
         if (e.code === 'KeyC') { cam.cinematic = !cam.cinematic; toast(`Photo cam ${cam.cinematic ? 'ON' : 'OFF'}`); }
         if (e.code === 'KeyV') { retro = !retro; applyResolution(); toast(retro ? 'Retro pixels ON' : 'Retro pixels OFF'); }
         if (e.code === 'KeyF') { flurries.setEnabled(true); flurries.start(); toast('Flurry!'); }
@@ -488,7 +515,12 @@ function game() {
 
     function showTitle() {
         $('title').classList.add('show');
-        $('title-body').innerHTML = `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
+        const open = IS_PIPE || pipeUnlocked();
+        $('title-body').innerHTML = `<p class="levels">`
+            + `<span class="${IS_PIPE ? '' : 'on'}"><b>1</b> Big Air</span>`
+            + `<span class="${IS_PIPE ? 'on' : open ? '' : 'locked'}"><b>2</b> Halfpipe${open ? '' : ' 🔒'}</span></p>`
+            + (open ? '' : '<p class="lock-hint">Finish a Big Air run to unlock the halfpipe</p>')
+            + `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
             + (body.injuries.length
                 ? `<h2 class="hurt">RIDING HURT — THIS RUN</h2>${effectsList(body.effects)}<h2>Because of</h2>${injuryList(body.injuries, true)}`
                 : '');
@@ -702,11 +734,18 @@ function game() {
                 && (p.state === 'air' ? p.takeoff?.qp || p.pos.x < QP.x0 + 3 : p.pos.x < (cam.qp > 0.5 ? QP.x0 + 5 : QP.x0 - 0.5));
             cam.qp = cam.snap ? +onWall : (cam.qp || 0) + (+onWall - (cam.qp || 0)) * (1 - Math.exp(-1.8 * dt));
             const q = cam.qp * cam.qp * (3 - 2 * cam.qp);
+            // Halfpipe: a pipe cam up the hill on the centre line, looking
+            // straight down the pipe, so carving wall to wall doesn't swing it.
+            const inPipe = IS_PIPE && p.state !== 'crashed' && p.s > PIPE.s0 - 8 && p.s < PIPE.s1 + 2
+                && Math.abs(p.pos.x) < PIPE.flat + PIPE.topD + PIPE.deck + 2;
+            cam.pipe = cam.snap ? +inPipe : (cam.pipe || 0) + (+inPipe - (cam.pipe || 0)) * (1 - Math.exp(-2.5 * dt));
+            const pq = cam.pipe * cam.pipe * (3 - 2 * cam.pipe);
 
             if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
             else p.forward(tmp);
             // Blend the heading toward "down the hill, wall on the left".
             tmp.lerp(tmp2.set(-0.3, 0, -1).normalize(), q).normalize();
+            tmp.lerp(tmp2.set(0, 0, -1), pq).normalize();
             cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-(3 - q * 1.6) * dt)).normalize();
 
             // Close and low behind the rider, SSX style. Speed pulls the
@@ -742,6 +781,16 @@ function game() {
                 tmp2.z += (qz - tmp2.z) * q;
                 tmp2.y += (Math.max(qy, heightAt(qx, qz) + 1.4) - tmp2.y) * q;
             }
+            if (pq > 0) {
+                // Pipe cam: 9 m up the pipe, partway toward his side, above
+                // the flat bottom; climbs with him on the big airs.
+                const px = p.pos.x * 0.5, pz = p.pos.z + 13;
+                const floorY = heightAt(0, pz);
+                const py = Math.max(floorY + 4.6 + Math.max(0, p.pos.y - heightAt(0, p.pos.z)) * 0.45, heightAt(px, pz) + 1.4);
+                tmp2.x += (px - tmp2.x) * pq;
+                tmp2.y += (py - tmp2.y) * pq;
+                tmp2.z += (pz - tmp2.z) * pq;
+            }
             // The tube: drop into the trench behind the rider well before the
             // way in, so the camera follows them through the pipe instead of
             // sitting up on the hill looking at the snow over it.
@@ -757,7 +806,7 @@ function game() {
             // The follow lags behind by speed / rate; lead the target by most
             // of that so the camera stays close at speed instead of drifting
             // back to where it used to sit.
-            const rate = 7 - q * 4 + (cam.tube || 0) * 6;
+            const rate = 7 - q * 4 + (cam.tube || 0) * 6 - pq * 3;
             if (p.state !== 'crashed') { tmp2.x += p.vel.x * 0.75 / rate; tmp2.z += p.vel.z * 0.75 / rate; }
             if (cam.snap) camera.position.copy(tmp2);
             else camera.position.lerp(tmp2, 1 - Math.exp(-rate * dt));
@@ -769,6 +818,8 @@ function game() {
             if (landing && p.vel.y < 0) tmp.lerp(landing.pos, Math.min(0.45, 0.15 + p.heightAboveGround * 0.04));
             // On the quarter pipe aim at the rider, a little downhill of them.
             if (q > 0) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.5, p.pos.z - 3), q);
+            // In the pipe aim at the rider, a little down the pipe from them.
+            if (pq > 0) tmp.lerp(tmp2.set(p.pos.x * 0.62, p.pos.y * 0.6 + (heightAt(0, p.pos.z) + 2) * 0.4, p.pos.z - 9), pq);
             if (cam.tube > 0.001) tmp.lerp(tmp2.set(p.pos.x, p.pos.y + 0.6, p.pos.z - 6), cam.tube);
             if (cam.snap) cam.look.copy(tmp); else cam.look.lerp(tmp, 1 - Math.exp(-(10 - q * 5) * dt));
             const fovTarget = 62 + fast * 18 + (input.boost ? 7 : 0);
@@ -778,7 +829,7 @@ function game() {
 
         camera.lookAt(cam.look);
         // Bank a little into carves.
-        const bank = cam.mode === 'chase' && (cam.qp || 0) < 0.05 && (cam.tube || 0) < 0.05 && p.state === 'ride' ? (p.lean || 0) * 0.15 : 0;
+        const bank = cam.mode === 'chase' && (cam.qp || 0) < 0.05 && (cam.pipe || 0) < 0.05 && (cam.tube || 0) < 0.05 && p.state === 'ride' ? (p.lean || 0) * 0.15 : 0;
         cam.roll = (cam.roll || 0) + (bank - (cam.roll || 0)) * Math.min(1, dt * 4);
         camera.rotateZ(cam.roll);
         const wob = body.effects.wobble;
@@ -1071,7 +1122,26 @@ function game() {
 
     // -------------------------------------------------------- finish line
     // Finish the run and the fans run out to hug you.
-    const celebration = new Celebration(scene, {
+    const celebration = IS_PIPE ? new Announcer(scene, {
+        groundAt: heightAt,
+        sound,
+        spray: at => spray.emit(at, { x: 0, y: 1, z: 0 }, 1, 1, 1),
+        splat: at => {
+            powder.emit(at, { x: 0, y: 0.4, z: 0 }, 14, 0.9, 0.8, 0.5);
+            spray.emit(at, { x: 0, y: 1.2, z: 0 }, 10, 2.2, 1.6);
+            sound.splat();
+        },
+        riderPos: () => player.pos,
+        riderHand: out => player.rider.rGlove.getWorldPosition(out),
+        // Trophy overhead: his back hand straight up (bob = a little pump), null lets go.
+        raiseArm: bob => {
+            player.poseHook = bob === null ? null : t => {
+                t.rHand[0] = 0.1; t.rHand[1] = 2.02 + bob; t.rHand[2] = 0.28;
+                t.rElbow[0] = 0.1; t.rElbow[1] = 0.2; t.rElbow[2] = 1;
+                t.rGrab = 0;
+            };
+        },
+    }) : new Celebration(scene, {
         groundAt: heightAt,
         sound,
         spray: at => spray.emit(at, { x: 0, y: 1, z: 0 }, 1, 1, 1),
@@ -1089,9 +1159,10 @@ function game() {
         celebration.decel = Math.max(5, sp * sp / 24);
         const stopAt = player.pos.clone().addScaledVector(_along, sp * sp / (2 * celebration.decel));
         stopAt.y = heightAt(stopAt.x, stopAt.z);
-        celebration.camPos = stopAt.clone().addScaledVector(_along, 4.2)
-            .add(new THREE.Vector3(-_along.z, 0, _along.x).multiplyScalar(1.8));
-        celebration.camPos.y = heightAt(celebration.camPos.x, celebration.camPos.z) + 1.3;
+        // (The announcer's scene wants a wider shot: him, the rider and the check.)
+        celebration.camPos = stopAt.clone().addScaledVector(_along, IS_PIPE ? 6.2 : 4.2)
+            .add(new THREE.Vector3(-_along.z, 0, _along.x).multiplyScalar(IS_PIPE ? 0.9 : 1.8));
+        celebration.camPos.y = heightAt(celebration.camPos.x, celebration.camPos.z) + (IS_PIPE ? 1.5 : 1.3);
         celebration.start(stopAt, _along, done);
         cam.look.copy(player.pos);
     }
@@ -1109,7 +1180,8 @@ function game() {
         player.syncVisual(real, sp > 1 ? BRAKE : NO_KEYS, time);
         celebration.update(real, camera);
         camera.position.copy(celebration.camPos);
-        cam.look.lerp(tmp.copy(player.pos).setY(player.pos.y + 0.9), 1 - Math.exp(-5 * real));
+        if (celebration.look && celebration.t > 0.05) cam.look.lerp(celebration.look, 1 - Math.exp(-3 * real));
+        else cam.look.lerp(tmp.copy(player.pos).setY(player.pos.y + 0.9), 1 - Math.exp(-5 * real));
         camera.lookAt(cam.look);
         camera.fov += (50 - camera.fov) * Math.min(1, real * 3);
         camera.updateProjectionMatrix();
@@ -1224,7 +1296,7 @@ function game() {
         }
         herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
         stepAvalanche(dt);
-        if (celebration.active) {
+        if (celebration.active || celebration.lingering) {
             stepCelebration(real);
             spray.update(real); powder.update(real); smoke.update(real);
             blood.update(real);

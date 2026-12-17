@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { IS_PIPE } from './level.js';
 
 // Construction barrels: fat orange-and-white striped drums with a black
 // rubber ring round the base. Standing ones can be bonked (hit the top with
@@ -12,7 +13,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 // [s, x] spots on the course: singles, well apart, kept off the demo's
 // line down the middle.
-export const BARREL_SPOTS = [
+export const BARREL_SPOTS = IS_PIPE ? [] : [
     [36, 5.5],
     [58, -7.5],
     [98, 3],
