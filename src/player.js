@@ -6,7 +6,7 @@ import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
 import { Ragdoll } from './ragdoll.js';
-import { readyPose, mountPose, fightPose, hikePose, MOUNT_TIME, BOARD_DOWN_T, STRAP_T, mountSpin } from './offboard.js';
+import { readyPose, mountPose, fightPose, hikePose, mountSpin, DROP_INS, DROP_IN_KINDS, dropInTurn, dropInSpeed } from './offboard.js';
 
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
@@ -202,19 +202,33 @@ export class Player {
 
         if (this.state === 'ready') {
             // Twirl the board, toss it down, hop on: then you're riding.
-            if (input.up || input.down || input.left || input.right) { this.state = 'mount'; this.mountT = 0; }
+            // A different drop-in each time (offboard.js DROP_INS).
+            if (input.up || input.down || input.left || input.right) {
+                this.state = 'mount'; this.mountT = 0;
+                this.mountKind = this.forceDropIn || DROP_IN_KINDS[Math.floor(Math.random() * DROP_IN_KINDS.length)];
+            }
         } else if (this.state === 'mount') {
-            const was = this.mountT;
+            const was = this.mountT, kind = this.mountKind, d = DROP_INS[kind];
             this.mountT += dt;
             // Sounds: a whoosh each half turn of the twirl (pitch rising with
             // the spin speed), the board slapping down, the bindings clicking.
-            const h0 = Math.floor(mountSpin(was) / Math.PI), h1 = Math.floor(mountSpin(this.mountT) / Math.PI);
-            if (h1 > h0) this.events.onTwirl?.(this, (mountSpin(this.mountT) - mountSpin(was)) / dt);
-            if (was < BOARD_DOWN_T && this.mountT >= BOARD_DOWN_T) this.events.onBoardDown?.(this);
-            if (was < STRAP_T && this.mountT >= STRAP_T) this.events.onStrapIn?.(this);
-            if (this.mountT >= MOUNT_TIME) {
+            if (kind === 'twirl') {
+                const h0 = Math.floor(mountSpin(was) / Math.PI), h1 = Math.floor(mountSpin(this.mountT) / Math.PI);
+                if (h1 > h0) this.events.onTwirl?.(this, (mountSpin(this.mountT) - mountSpin(was)) / dt);
+            }
+            for (const at of d.down) if (was < at && this.mountT >= at) this.events.onBoardDown?.(this);
+            for (const at of d.straps) if (was < at && this.mountT >= at) this.events.onStrapIn?.(this);
+            // Running down the hill with it (run and slide).
+            const run = dropInSpeed(kind, this.mountT);
+            if (run > 0) {
+                const f = this.forward(this._a);
+                this.pos.x += f.x * run * dt; this.pos.z += f.z * run * dt;
+                this.pos.y = groundAt(this.pos.x, this.pos.z, this.pos.y);
+                groundNormal(this.pos.x, this.pos.z, this.pos.y, this.normal);
+            }
+            if (this.mountT >= d.time) {
                 this.state = 'ride';
-                this.forward(this.vel).multiplyScalar(4);
+                this.forward(this.vel).multiplyScalar(d.speed);
             }
         } else if (this.state === 'crashed') {
             this.stepCrash(dt);
@@ -1173,15 +1187,21 @@ export class Player {
 
         if (this.state === 'ready' || this.state === 'mount') {
             // Standing at the top with the board, or dropping in.
-            const tilt = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.6).normalize());
+            // Standing, he's mostly upright on the slope; once the board is
+            // down on the snow he follows the slope so it lies flat on it.
+            const d = this.state === 'mount' ? DROP_INS[this.mountKind] : null;
+            const onSnow = d ? Math.min(1, Math.max(0, (this.mountT - d.down[0] + 0.15) / 0.3)) : 0;
+            const tilt = this._q2.setFromUnitVectors(UP, this._c.copy(this.normal).lerp(UP, 0.6 * (1 - onSnow)).normalize());
             // Waiting, he stands three-quarters on to the camera up the hill so
             // you see him and the board; he turns back side-on as he drops in.
             const w = this.state === 'ready' ? 1 : 1 - ease01(Math.min(1, Math.max(0, (this.mountT - 0.1) / 0.6)));
-            root.quaternion.copy(tilt).multiply(yawQ).multiply(this._q3.setFromAxisAngle(UP, flip + (rider.goofy ? 0.87 : -0.87) * w));
+            // Run and slide: turned to face down the hill while he runs.
+            const turn = this.state === 'mount' ? (rider.goofy ? -1 : 1) * dropInTurn(this.mountKind, this.mountT) : 0;
+            root.quaternion.copy(tilt).multiply(yawQ).multiply(this._q3.setFromAxisAngle(UP, flip + (rider.goofy ? 0.87 : -0.87) * w + turn));
             root.position.copy(this.pos);
             rider.flail = 0;
             if (this.state === 'ready') rider.blendTo(readyPose(this._off, time), 8, dt);
-            else rider.blendTo(mountPose(this._off, this.mountT, time), 30, dt);
+            else rider.blendTo(mountPose(this._off, this.mountT, time, this.mountKind, turn), 30, dt);
             rider.update(time);
             return;
         }
