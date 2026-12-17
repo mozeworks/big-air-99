@@ -3,7 +3,7 @@ import { SnowTrails } from './snowtrails.js';
 import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt } from './course.js';
 import { Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
-import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries } from './fx.js';
+import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries, BoostArcs } from './fx.js';
 import { xraySVG } from './xray.js';
 import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
@@ -20,7 +20,7 @@ const $ = id => document.getElementById(id);
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 document.body.prepend(renderer.domElement);
-let retro = true;
+let retro = false;   // V toggles the chunky retro pixels
 function applyResolution() {
     renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
@@ -91,6 +91,11 @@ function game() {
     const body = new Body(!params.has('demo'));
     const spray = new Spray(scene);
     const powder = new PowderCloud(scene, renderer);
+    // Boost: a grey puff of smoke off the tail when it kicks in, a thin trail
+    // while it burns, static crackling round him, and a shudder (see below).
+    const smoke = new PowderCloud(scene, renderer, 260, 0xc4c8ce, 0x8a9099);
+    const arcs = new BoostArcs(scene);
+    let boostT = -1;   // seconds since the boost kicked in, -1 when off
     const blood = new Blood(scene, heightAt, normalAt);
     const flurries = new Flurries(scene);
     if (params.has('flurry')) flurries.start(60);   // ?flurry: test it without waiting
@@ -268,6 +273,7 @@ function game() {
             cam.shake = 1;
             breakCombo();
             boost *= 0.5;
+            crashLine = type === 'bear' ? pickBearLine() : null;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
         },
@@ -492,12 +498,33 @@ function game() {
         return result.gear?.length ? `<p class="gear">Lost: ${result.gear.join(' · ')}</p>` : '';
     }
 
+    // Getting mauled deserves better than "WIPEOUT": a headline for the
+    // pop-up and the report, plus a quip under it. Picked once per crash.
+    const BEAR_HEADS = ['BEAR HUG', 'MAULED', 'LUNCH', 'SNACK TIME', 'BEARLY ALIVE', 'GRIZZLED', 'CLAWED', 'NOM NOM'];
+    const BEAR_QUIPS = [
+        'You were on the menu. Off-trail special.',
+        "He didn't want your autograph.",
+        'Rule one: stay in bounds. Rule two: see rule one.',
+        'The bear rates your run 10/10. Delicious.',
+        "Turns out bears don't care who sponsors you.",
+        "That wasn't a ranger. It was never a ranger.",
+        'You brought a snowboard to a bear fight.',
+        'Ski patrol found most of you.',
+        'Hibernation is over. So is your run.',
+        'He was here first.',
+    ];
+    let crashLine = null;
+    function pickBearLine() {
+        const pick = a => a[Math.floor(Math.random() * a.length)];
+        return { head: pick(BEAR_HEADS), quip: pick(BEAR_QUIPS) };
+    }
+
     function showCrashReport(result) {
         const fresh = result.injuries;
         if (body.hospitalized) return showHospital(result);
         showPanel(`
-            <h1 class="red">WIPEOUT</h1>
-            <p class="sub">${result.label} — impact ${player.crashEnergy.toFixed(1)} m/s</p>
+            <h1 class="red">${crashLine ? crashLine.head : 'WIPEOUT'}</h1>
+            <p class="sub">${crashLine ? `${crashLine.quip} <span class="dim">${result.label}.</span>` : `${result.label} — impact ${player.crashEnergy.toFixed(1)} m/s`}</p>
             ${gearLine(result)}
             <div class="xray-wrap">
                 ${xraySVG(body.injuries, fresh)}
@@ -519,7 +546,7 @@ function game() {
         const weeks = Math.max(2, Math.round((worst?.dmg ?? 40) * 2.5 / 7));
         showPanel(`
             <h1 class="red">AMBULANCE</h1>
-            <p class="sub">${result ? result.label + '. ' : ''}You're not riding out of this one.</p>
+            <p class="sub">${crashLine && result ? crashLine.quip + ' ' : ''}${result ? result.label + '. ' : ''}You're not riding out of this one.</p>
             ${result ? gearLine(result) : ''}
             <div class="xray-wrap">
                 ${xraySVG(body.injuries, result ? result.injuries : [])}
@@ -547,7 +574,7 @@ function game() {
         const el = $('trick');
         const labels = { clean: 'CLEAN LANDING', sketchy: 'SKETCHY', heavy: 'HEAVY LANDING', crash: '', rail: '' };
         el.innerHTML = `${trick.name ? `<div class="name">${trick.name}</div>` : ''}`
-            + (quality === 'crash' ? '<div class="name red">WIPEOUT</div>' : '')
+            + (quality === 'crash' ? `<div class="name red">${crashLine ? crashLine.head : 'WIPEOUT'}</div>` : '')
             + (trick.points ? `<div class="pts">+${trick.points.toLocaleString()}${trick.combo ? ` <span class="combo-tag">COMBO ×${trick.combo}</span>` : ''}</div>` : '')
             + (labels[quality] ? `<div class="q q-${quality}">${labels[quality]}${trick.mult ? ` ×${trick.mult}` : ''}</div>` : '');
         el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
@@ -1167,7 +1194,13 @@ function game() {
         }
         trails.flush(renderer);
     }
+    const boostC = new THREE.Vector3(), boostV = new THREE.Vector3();
     function frame(real) {
+        // The boost shudder and static only live on the live run: clear them
+        // every frame and let the run step put them back.
+        player.rider.rig.position.set(0, 0, 0);
+        player.rider.rig.rotation.set(0, 0, 0);
+        arcs.lines.visible = false;
         timeScale += ((player.slowmo ? 0.45 : 1) - timeScale) * Math.min(1, real * 6);
         const dt = real * timeScale;
         time += dt;
@@ -1180,7 +1213,7 @@ function game() {
 
         if (replay.active) {
             const p = stepReplay(real);
-            spray.update(dt); powder.update(dt);
+            spray.update(dt); powder.update(dt); smoke.update(dt);
             if (p) {
                 const gy = groundAt(p.x, p.z, p.y);
                 shadow.update(p.x, gy, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - gy), player.yaw);
@@ -1193,20 +1226,20 @@ function game() {
         stepAvalanche(dt);
         if (celebration.active) {
             stepCelebration(real);
-            spray.update(real); powder.update(real);
+            spray.update(real); powder.update(real); smoke.update(real);
             blood.update(real);
             render();
             return;
         }
         if (hike.active) {
             stepHike(real);
-            spray.update(real); powder.update(real);
+            spray.update(real); powder.update(real); smoke.update(real);
             render();
             return;
         }
         if (rescue.active) {
             stepRescue(real);
-            spray.update(real); powder.update(real);
+            spray.update(real); powder.update(real); smoke.update(real);
             if (toastTimer > 0 && (toastTimer -= real) <= 0) $('toast').className = '';
             render();
             return;
@@ -1242,8 +1275,33 @@ function game() {
                 else spray.emit(tmp, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.round(carve * 3), 2.4, 1.6);
             }
         }
+        // Boost: puff of smoke as it kicks in, a thin trail while it burns,
+        // static crackling round him, and a shudder that's hardest at the
+        // start and settles to a rattle as he picks up speed.
+        if (input.boost) {
+            const kick = boostT < 0;
+            boostT = kick ? 0 : boostT + dt;
+            const v = player.vel;
+            boostV.copy(v).setY(0).normalize();
+            boostC.copy(player.pos).addScaledVector(boostV, -0.6);
+            boostC.y += 0.25;
+            if (kick) {
+                smoke.emit(boostC, { x: v.x * 0.35, y: 0.9, z: v.z * 0.35 }, 14, 2.2, 1.2, 0.6);
+                cam.shake = Math.max(cam.shake, 0.25);
+            } else if (Math.random() < 0.45) {
+                smoke.emit(boostC, { x: v.x * 0.5, y: 0.5, z: v.z * 0.5 }, 1, 0.6, 0.5, 0.3);
+            }
+            const amp = 0.012 + 0.035 * Math.exp(-boostT * 3);
+            const rig = player.rider.rig;
+            rig.position.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp * 0.6, (Math.random() - 0.5) * amp);
+            rig.rotation.set((Math.random() - 0.5) * amp * 1.5, 0, (Math.random() - 0.5) * amp * 1.5);
+            boostC.copy(player.pos).y += 0.95;
+            arcs.update(dt, boostC, 0.55 + 0.45 * Math.exp(-boostT * 2));
+        } else {
+            boostT = -1;
+        }
         stampTrails(dt);
-        spray.update(dt); powder.update(dt);
+        spray.update(dt); powder.update(dt); smoke.update(dt);
         blood.now = time;
         blood.update(dt);
 

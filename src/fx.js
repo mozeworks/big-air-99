@@ -123,6 +123,7 @@ const powderVS = /* glsl */`
         vAlpha = (age < 0.0 || age >= 1.0) ? 0.0 : smoothstep(0.0, 0.3, age) * pow(1.0 - age, 1.2) * 0.75;   // thin at the board, thickest just behind
     }`;
 const powderFS = /* glsl */`
+    uniform vec3 core, edge;
     varying float vAlpha;
     void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
@@ -130,12 +131,13 @@ const powderFS = /* glsl */`
         if (a < 0.01) discard;
         // Bright in the middle, cool blue-grey toward the edge, so a puff
         // reads as a lump of snow even against snow.
-        vec3 c = mix(vec3(1.0, 1.0, 1.0), vec3(0.76, 0.82, 0.93), smoothstep(0.1, 0.95, r));
+        vec3 c = mix(core, edge, smoothstep(0.1, 0.95, r));
         gl_FragColor = vec4(c, a);
     }`;
 
 export class PowderCloud {
-    constructor(scene, renderer, max = 700) {
+    // core / edge: puff colour in the middle and at the rim (default: snow).
+    constructor(scene, renderer, max = 700, core = 0xffffff, edge = 0xc2d1ed) {
         this.max = max;
         this.renderer = renderer;
         this.pos = new Float32Array(max * 3);
@@ -148,7 +150,7 @@ export class PowderCloud {
         geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
         geo.setAttribute('age', new THREE.BufferAttribute(this.age, 1));
         geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
-        this.uniforms = { scale: { value: 300 } };
+        this.uniforms = { scale: { value: 300 }, core: { value: new THREE.Color(core) }, edge: { value: new THREE.Color(edge) } };
         this.points = new THREE.Points(geo, new THREE.ShaderMaterial({
             vertexShader: powderVS, fragmentShader: powderFS, uniforms: this.uniforms,
             transparent: true, depthWrite: false,
@@ -191,6 +193,49 @@ export class PowderCloud {
         }
         const g = this.points.geometry.attributes;
         g.position.needsUpdate = g.age.needsUpdate = g.size.needsUpdate = true;
+    }
+}
+
+// Static electricity crackling round the rider while he boosts: a handful
+// of short jagged blue-white arcs, re-rolled every few frames so they
+// flicker. Built round the origin and moved to the rider each frame.
+export class BoostArcs {
+    constructor(scene, max = 10, segs = 7) {
+        this.max = max; this.segs = segs;
+        this.pos = new Float32Array(max * segs * 2 * 3);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+        this.lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+            color: 0xe2f8ff, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        this.lines.frustumCulled = false;
+        this.lines.visible = false;
+        this.lines.renderOrder = 2;
+        scene.add(this.lines);
+        this.t = 0;
+    }
+
+    // centre: the middle of the rider; level 0..1, how hard it crackles.
+    update(dt, centre, level) {
+        if (level <= 0.01) { this.lines.visible = false; return; }
+        this.lines.position.copy(centre);
+        this.lines.visible = Math.random() < 0.5 + 0.45 * level;   // flicker
+        if ((this.t -= dt) > 0) return;
+        this.t = 0.04 + Math.random() * 0.04;
+        const p = this.pos, arcs = Math.max(2, Math.round(this.max * level));
+        let k = 0;
+        for (let a = 0; a < this.max; a++) {
+            // Start somewhere on the body, wander outward in jagged hops.
+            let x = (Math.random() - 0.5) * 0.5, y = (Math.random() - 0.5) * 1.3, z = (Math.random() - 0.5) * 0.5;
+            const dx = x * 0.5 + (Math.random() - 0.5) * 0.14, dy = (Math.random() - 0.5) * 0.16, dz = z * 0.5 + (Math.random() - 0.5) * 0.14;
+            for (let n = 0; n < this.segs; n++) {
+                const nx = x + dx + (Math.random() - 0.5) * 0.14, ny = y + dy + (Math.random() - 0.5) * 0.14, nz = z + dz + (Math.random() - 0.5) * 0.14;
+                const on = a < arcs ? 1 : 0;   // unused arcs collapse to a point
+                p[k++] = x * on; p[k++] = y * on; p[k++] = z * on;
+                p[k++] = nx * on; p[k++] = ny * on; p[k++] = nz * on;
+                x = nx; y = ny; z = nz;
+            }
+        }
+        this.lines.geometry.attributes.position.needsUpdate = true;
     }
 }
 
