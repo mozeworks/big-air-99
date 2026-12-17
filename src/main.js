@@ -343,7 +343,8 @@ function game() {
     // not in front of the signs along the tree line (see buildBoundary).
     const herd = new Herd(scene, heightAt, course, COURSE_HALF_WIDTH, (x, s) => {
         const toSign = ((s - (x < 0 ? 60 : 105)) % 90 + 90) % 90;
-        return s > 30 && !inQuarterPipe(x, s) && Math.min(toSign, 90 - toSign) > 2;
+        // (and only where this level has snow: the pipe run is much shorter)
+        return s > 30 && s < FINISH_S - 10 && !inQuarterPipe(x, s) && Math.min(toSign, 90 - toSign) > 2;
     });
     herd.onBolt = () => sound.deer();
     herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
