@@ -80,8 +80,13 @@
     #toast.show { opacity: 1; }
     #toast.bad { background: #b3121fdd; }
 
-    .help { position: absolute; bottom: 14px; left: 18px; right: 18px; font-size: 11px; opacity: 0.85; line-height: 1.6; }
-    .help b { background: #fff2; padding: 0 5px; border-radius: 2px; }
+    /* Controls bar: no HUD drop shadow (it blurred the small text), no
+       backing strip; dark key caps and dark labels so they read on the
+       bright snow and sky. */
+    .help { position: absolute; bottom: 12px; left: 18px; right: 18px; font-size: 12px; font-weight: bold; line-height: 1.8;
+        color: #1b2638; text-shadow: none; -webkit-font-smoothing: antialiased; }
+    .help b { background: #0d142086; color: #fff; padding: 1px 5px; border-radius: 3px; margin-right: 3px; }
+    .help span { margin-right: 14px; }
 
     #title, #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #0d1b33e6; border: 3px solid #fff; padding: 26px 32px; width: min(460px, calc(100vw - 32px)); display: none; box-shadow: 8px 8px 0 #0005; }
     #title.show, #panel.show { display: block; }
@@ -164,8 +169,7 @@
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
     <div id="toast"></div>
     <div class="help">
-        <b>A D</b> carve / spin &nbsp; <b>W S</b> tuck · brake / flip in air &nbsp; <b>SPACE</b> ollie &nbsp; <b>SHIFT</b> boost &nbsp;
-        <b>H</b> method <b>J</b> indy <b>K</b> tail grab <b>L</b> shifty <b>;</b> stalefish — let go before you land &nbsp; <b>⌫</b> restart &nbsp; <b>C</b> photo cam &nbsp; <b>V</b> pixels &nbsp; <b>M</b> sound
+        <span><b>A D</b>carve</span><span><b>W S</b>tuck · brake</span><span><b>SPACE</b>ollie</span><span><b>SHIFT</b>boost</span><span><b>H J K L ;</b>grabs</span><span><b>⌫</b>restart</span><span><b>C</b>cam</span><span><b>V</b>pixels</span><span><b>M</b>sound</span>
     </div>
 </div>
 
