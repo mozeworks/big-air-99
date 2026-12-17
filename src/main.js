@@ -326,14 +326,33 @@ function game() {
             <p class="keys"><b>ENTER</b> hike back up · <b>1</b> big air</p>`, false, 'finish');
             return;
         }
-        if (unlockedNow) toast('HALFPIPE UNLOCKED — press 2 to ride it');
+        if (unlockedNow) toast('HALFPIPE UNLOCKED');
+        // Big Air leads on to the next level: the halfpipe, after a short
+        // count (Enter goes now, 1 stays for another Big Air run).
         showPanel(`
             <h1>RUN COMPLETE</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
             ${outran ? `<p class="gear">OUTRAN THE AVALANCHE +${OUTRUN_POINTS.toLocaleString()}</p>` : ''}
             <p>Best: ${best.toLocaleString()}</p>
-            ${pipeUnlocked() ? '<p class="gear">HALFPIPE OPEN · press 2</p>' : ''}
-            <p class="keys"><b>ENTER</b> hike back up${pipeUnlocked() ? ' · <b>2</b> halfpipe' : ''}</p>`, false, 'finish');
+            <p class="gear">NEXT: SUPERPIPE in <span id="next-count">${NEXT_LEVEL_WAIT}</span></p>
+            <p class="keys"><b>ENTER</b> go now · <b>1</b> ride Big Air again</p>`, false, 'finish');
+        startNextCount();
+    }
+    // Countdown to the next level on the Big Air results screen. Stops if
+    // the panel goes away (restart, hike) or the rider picks Big Air again.
+    const NEXT_LEVEL_WAIT = 8;
+    let nextTimer = null;
+    function stopNextCount() { clearInterval(nextTimer); nextTimer = null; }
+    function startNextCount() {
+        stopNextCount();
+        let left = NEXT_LEVEL_WAIT;
+        nextTimer = setInterval(() => {
+            const el = document.getElementById('next-count');
+            if (!el || !panelOpen() || !player.finished || panelKind !== 'finish') return stopNextCount();
+            left--;
+            if (left <= 0) { stopNextCount(); goToLevel('pipe'); }
+            else el.textContent = left;
+        }, 1000);
     }
 
     const player = new Player(scene, course, body, events);
@@ -392,6 +411,8 @@ function game() {
         const atTitle = $('title').classList.contains('show') && !panelOpen();
         const atResults = $('panel').classList.contains('show') && player.finished;
         if ((atTitle || atResults) && e.code === 'Digit1' && IS_PIPE) goToLevel('bigair');
+        // Big Air results: 1 stays for another run instead of moving on.
+        if (atResults && e.code === 'Digit1' && !IS_PIPE) { stopNextCount(); hikeBack(); return; }
         if ((atTitle || atResults) && e.code === 'Digit2' && !IS_PIPE) {
             if (pipeUnlocked()) goToLevel('pipe');
             else toast('Halfpipe locked: finish a Big Air run first', true);
@@ -405,6 +426,7 @@ function game() {
             // snapped (hike up for a new one) or it's an ambulance job.
             if (panelKind === 'crash' && !player.boardSnapped && !body.hospitalized) keepRiding();
             else if (body.hospitalized) { body.rehab(); restart(); }
+            else if (panelKind === 'finish' && !IS_PIPE) { stopNextCount(); unlockPipe(); goToLevel('pipe'); }
             else hikeBack();
         }
         if (e.code === 'KeyE' && panelOpen() && !body.hospitalized && body.injuries.length) {
