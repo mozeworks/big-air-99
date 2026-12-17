@@ -373,6 +373,10 @@ export class Player {
         // Off a halfpipe wall (it may taper away under you at the bottom of the pipe).
         const wallAir = IS_PIPE && this.inQP;
         this.takeoff = { s: this.s, y: this.pos.y, popped, nearLip: !!feature, feature, speed: this.speed, qp, wallAir };
+        // Off a wall you're still holding the carve that took you up it: that
+        // doesn't spin you until you let go once (like flips).
+        this.spinArmed = !qp && !wallAir;
+        this.sinceGrab = 9;
         // The big jumps hang (not the mini kicker, the quarter pipe or the tube).
         this.bigAir = !qp && !!feature && ['kicker', 'stepdown', 'cliff'].includes(feature.id);
         this.qpAir = qp ? this.qpLipSnap() : null;
@@ -395,7 +399,7 @@ export class Player {
         // (the wall's slope tips the normal toward the middle of the pipe).
         this.vel.x = Math.sign(n.x || 1) * QP_DRIFT * G / (2 * vy);
         return {
-            n: n.clone(), vy0: vy, T: 2 * vy / G,
+            n: n.clone(), vy0: vy, T: 2 * vy / G, yaw0: this.yaw,
             corr: wrapAngle(downYaw + Math.PI - upYaw), applied: 0,
         };
     }
@@ -415,7 +419,8 @@ export class Player {
         this.maxHeight = Math.max(this.maxHeight, this.heightAboveGround);
 
         // Spins: hold left/right.
-        const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        if (!input.left && !input.right) this.spinArmed = true;
+        const steer = this.spinArmed ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
         const targetSpin = steer * SPIN_RATE;
         this.spinVel += (targetSpin - this.spinVel) * Math.min(1, (steer ? 9 : 5) * h);
         this.yaw += this.spinVel * h;
@@ -423,7 +428,8 @@ export class Player {
         // Coming down off a pipe wall air with no wall under you (where the
         // walls taper away at the bottom): the board swings round to line up
         // with where you're going, as the air to fakie would on the wall.
-        if (this.takeoff?.wallAir && !steer && v.y < 0 && qpHeight(this.pos.x, this.s) < 0.5) {
+        const flatBelow = this.takeoff?.wallAir && qpHeight(this.pos.x, this.s) < 0.5;
+        if (flatBelow && !steer && v.y < 0) {
             if (this.qpAir) this.qpAir.applied = this.qpAir.corr;
             const hv = Math.hypot(v.x, v.z);
             if (hv > 1) {
@@ -439,6 +445,17 @@ export class Player {
             if (Math.abs(qa.applied + d) > Math.abs(qa.corr)) d = qa.corr - qa.applied;
             this.yaw += d;
             qa.applied += d;
+        } else if (qa && !flatBelow && !steer && v.y < 0 && Math.abs(this.spinVel) < 1.5) {
+            // Coming back down into the pipe: settle onto the opposite angle
+            // (or that plus however many half turns you spun), so you land
+            // lined up for a smooth arc across to the next wall.
+            // Where you'll be heading on the wall: this velocity laid onto
+            // the transition, turned back flat (as qpLipSnap measures it).
+            const vt = this._c.copy(v).addScaledVector(qa.n, -v.dot(qa.n)).applyQuaternion(this._q3.setFromUnitVectors(qa.n, UP));
+            if (Math.hypot(vt.x, vt.z) > 0.5) {
+                const off = wrapAngle(this.yaw - Math.atan2(-vt.x, -vt.z));
+                this.yaw -= (off - Math.round(off / Math.PI) * Math.PI) * Math.min(1, 4 * h);
+            }
         }
 
         // Flips: up = frontflip, down = backflip. Keys held from the
@@ -464,7 +481,9 @@ export class Player {
             g.maxTweak = Math.max(g.maxTweak, this.tweakAmount(eff));
         } else if (g.held) {
             this.endGrab();
+            this.sinceGrab = 0;
         }
+        this.sinceGrab = (this.sinceGrab ?? 9) + h;
 
         this.tubeWalls();
         const groundY = groundAt(this.pos.x, this.pos.z, this.pos.y);
@@ -1213,7 +1232,8 @@ export class Player {
             } else if (Math.abs(this.flipVel) > 1.5) {
                 rider.blendTo(POSES.flipTuck, 10, dt);
             } else {
-                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], 10, dt);
+                // Just let go of a grab: ease the board back, not snap it.
+                rider.blendTo(POSES[this.switchStance ? 'airFakie' : 'air'], (this.sinceGrab ?? 9) < 0.5 ? 4.5 : 10, dt);
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
