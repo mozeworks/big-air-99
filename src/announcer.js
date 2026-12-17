@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 
-// Halfpipe finish: the contest announcer, a cowboy with a big hat and a
-// handheld mic, walks out jabbering away, hands the rider a gold trophy and
+// Halfpipe finish: the contest announcer, a cowboy with a big hat, long
+// hair and shades, and a handheld mic, walks out jabbering away, hands the rider a gold trophy and
 // rolls out a giant novelty check. Somebody in the crowd keeps pegging him
 // with snowballs. Same interface as Celebration (start / update / stop).
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 const C = {
     skin: 0xd99a6c, hat: 0x7a4a24, band: 0x2a1a10, shirt: 0xc4161c, yoke: 0xf2efe6, vest: 0x5a3a22,
     jeans: 0x2c4a7a, boot: 0x4a2a14, buckle: 0xf2c230, stache: 0x3a2414, mic: 0x1a1a1a, grille: 0x9aa0a8,
-    gold: 0xf2c230, base: 0x15161a,
+    gold: 0xf2c230, base: 0x15161a, hair: 0x6b4a2c, shades: 0x0c0c10,
 };
 
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
@@ -58,6 +58,26 @@ function buildCowboy() {
     }
     const mouth = box(0.07, 0.025, 0.01, 0x5a1a12, 0, -0.095, 0.112);
     head.add(mouth);
+    // Long hair, down past his collar (a wig, as it turns out).
+    const hair = new THREE.Group();
+    hair.add(box(0.24, 0.05, 0.24, C.hair, 0, 0.125, 0));                // on top, under the hat
+    hair.add(box(0.25, 0.46, 0.07, C.hair, 0, -0.1, -0.125));            // down the back
+    for (const sx of [-1, 1]) {
+        hair.add(box(0.045, 0.34, 0.16, C.hair, sx * 0.125, -0.04, -0.04));   // over the ears
+        const tip = box(0.06, 0.12, 0.06, C.hair, sx * 0.1, -0.36, -0.12);   // flicked-out ends
+        tip.rotation.z = sx * 0.4;
+        hair.add(tip);
+    }
+    head.add(hair);
+    // Aviator shades.
+    const shades = new THREE.Group();
+    for (const sx of [-1, 1]) {
+        shades.add(box(0.09, 0.055, 0.02, C.shades, sx * 0.055, 0.035, 0.122));
+        shades.add(box(0.012, 0.012, 0.2, C.shades, sx * 0.118, 0.048, 0.02));   // arms back to the ears
+        shades.add(box(0.03, 0.008, 0.005, 0xb8c8ff, sx * 0.07, 0.05, 0.133));  // glint
+    }
+    shades.add(box(0.03, 0.012, 0.015, C.gold, 0, 0.055, 0.124));           // gold bridge
+    head.add(shades);
     // The hat: wide brim curled up at the sides, tall dented crown.
     const hat = new THREE.Group();
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.025, 14), mat(C.hat));
@@ -106,7 +126,9 @@ function buildCowboy() {
     mic.add(grille);
     mic.position.set(0, 0.04, 0.02);
     armR.hand.add(mic);
-    g.userData = { body, head, hat, mouth, legL, legR, armR, armL, mic };
+    // What the first snowball knocks off, and where each sits on his head.
+    const loose = [hat, shades, hair].map(o => ({ obj: o, pos: o.position.clone(), rot: o.rotation.clone() }));
+    g.userData = { body, head, hat, loose, mouth, legL, legR, armR, armL, mic };
     g.visible = false;
     return g;
 }
@@ -332,9 +354,11 @@ export class Announcer {
         u.from.y = g(u.from.x, u.from.z);
         m.position.copy(u.from);
         m.visible = true;
-        u.hat.position.set(0, 0.14, 0); u.hat.rotation.set(0, 0, 0);
-        if (u.hat.parent !== u.head) { u.hat.removeFromParent(); u.head.add(u.hat); }
-        u.hatFly = null;
+        for (const l of u.loose) {
+            if (l.obj.parent !== u.head) { l.obj.removeFromParent(); u.head.add(l.obj); }
+            l.obj.position.copy(l.pos); l.obj.rotation.copy(l.rot);
+        }
+        u.flying = null;
         u.hit = 0;
         this.trophy.visible = true;
         this.trophyHandedAt = null;
@@ -352,7 +376,7 @@ export class Announcer {
         this.bubble.visible = false;
         this.lineAt = 0; this.lineIdx = 0; this.line = null; this.shoutUntil = 0;
         // Snowballs at fixed beats (the first knocks his hat off).
-        this.throws = [{ t: 4.0, at: 'hat', yell: 'NOT THE HAT!' }, { t: 7.1, at: 'body', yell: 'HEY!' }, { t: 9.0, at: 'head', yell: 'WHO THREW THAT?!' }].map(x => ({ ...x, done: false, flying: null }));
+        this.throws = [{ t: 4.0, at: 'hat', yell: 'NOT MY HAIR!' }, { t: 7.1, at: 'body', yell: 'HEY!' }, { t: 9.0, at: 'head', yell: 'WHO THREW THAT?!' }].map(x => ({ ...x, done: false, flying: null }));
         for (const b of this.balls) b.visible = false;
         this.hooks.sound?.cheer();
     }
@@ -361,6 +385,13 @@ export class Announcer {
         this.active = false;
         this.lingering = false;
         this.man.visible = false;
+        // Hat, shades and wig back on his head (and out of the snow).
+        const u = this.man.userData;
+        for (const l of u.loose) {
+            if (l.obj.parent !== u.head) { l.obj.removeFromParent(); u.head.add(l.obj); }
+            l.obj.position.copy(l.pos); l.obj.rotation.copy(l.rot);
+        }
+        u.flying = null;
         this.trophy.visible = false;
         this.check.visible = false;
         this.bubble.visible = false;
@@ -509,28 +540,37 @@ export class Announcer {
                     this.say(th.yell, true);
                     this.shoutUntil = t + 1.1;
                     this.lineAt = Math.max(this.lineAt, this.shoutUntil);
-                    if (th.at === 'hat' && !u.hatFly) {
-                        // Knocked clean off: tumbles away and lands in the snow.
-                        u.hat.getWorldPosition(this._v);
-                        u.hat.removeFromParent();
-                        m.parent.add(u.hat);
-                        u.hat.position.copy(this._v);
-                        const away = this.side.clone().multiplyScalar(1.6).addScaledVector(this.along, -0.6);
-                        u.hatFly = { v: new THREE.Vector3(away.x, 3.2, away.z), spin: new THREE.Vector3(5, 2, 7), landed: false };
+                    if (th.at === 'hat' && !u.flying) {
+                        // Hat, shades and hair (a wig!) all knocked clean
+                        // off: they tumble away and land in the snow.
+                        const yaw = m.rotation.y;
+                        u.flying = u.loose.map((l, i) => {
+                            const o = l.obj;
+                            o.getWorldPosition(this._v);
+                            o.removeFromParent();
+                            m.parent.add(o);
+                            o.position.copy(this._v);
+                            o.rotation.set(0, yaw, 0);
+                            const away = this.side.clone().multiplyScalar([1.6, 0.9, 1.2][i]).addScaledVector(this.along, [-0.6, 0.7, -0.1][i]);
+                            return { o, v: new THREE.Vector3(away.x, [3.2, 2.4, 2.0][i], away.z),
+                                spin: new THREE.Vector3([5, 9, 3][i], [2, 6, 4][i], [7, 3, 5][i]), landed: false, flip: i === 0 };
+                        });
                     }
                 }
             }
         }
-        if (u.hatFly && !u.hatFly.landed) {
-            const hf = u.hatFly, h = u.hat;
-            hf.v.y -= 9.81 * dt;
-            h.position.addScaledVector(hf.v, dt);
-            h.rotation.x += hf.spin.x * dt; h.rotation.y += hf.spin.y * dt; h.rotation.z += hf.spin.z * dt;
-            const gy = g(h.position.x, h.position.z) + 0.02;
-            if (h.position.y < gy && hf.v.y < 0) {
+        for (const f of u.flying || []) {
+            if (f.landed) continue;
+            const h = f.o;
+            f.v.y -= 9.81 * dt;
+            h.position.addScaledVector(f.v, dt);
+            h.rotation.x += f.spin.x * dt; h.rotation.y += f.spin.y * dt; h.rotation.z += f.spin.z * dt;
+            const gy = g(h.position.x, h.position.z) + (f.flip ? 0.02 : 0.12);
+            if (h.position.y < gy && f.v.y < 0) {
                 h.position.y = gy;
-                hf.landed = true;
-                h.rotation.set(Math.PI, h.rotation.y, 0.15);    // upside down in the snow
+                f.landed = true;
+                // The hat upside down in the snow, the rest flat.
+                h.rotation.set(f.flip ? Math.PI : Math.PI / 2, h.rotation.y, 0.15);
                 this.hooks.spray?.(h.position);
             }
         }

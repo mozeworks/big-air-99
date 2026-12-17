@@ -98,7 +98,7 @@ function buildTerrainMesh() {
         const lo = w.side < 0 ? w.x0 - out : w.x0 - 1, hi = w.side < 0 ? w.x0 + 1 : w.x0 + out;
         spans.push([lo, hi, IS_PIPE ? 0.2 : 0.25]);
         const cope = w.side < 0 ? w.x0 - w.topD : w.x0 + w.topD;
-        const extra = IS_PIPE ? 0.3 : 2 * TOMBSTONE.h / Math.tan(QP.maxDeg * Math.PI / 180) + TOMBSTONE.top + 0.3;
+        const extra = w !== WALLS[TOMBSTONE.wall] ? 0.3 : 2 * TOMBSTONE.h / Math.tan(w.maxDeg * Math.PI / 180) + TOMBSTONE.top + 0.3;
         spans.push(w.side < 0 ? [cope - extra, cope + 0.6, 0.08] : [cope - 0.6, cope + extra, 0.08]);
     }
     if (!IS_PIPE) spans.push([TUBE.x - TUBE.R - 2.5, TUBE.x + TUBE.R + 2.5, 0.15]);
@@ -131,7 +131,7 @@ function buildTerrainMesh() {
                 const QP = wl, dd = wallDepth(wl, x);
                 if (dd >= QP.topD - 0.05 && dd < QP.topD + 0.25) c.copy(LIP_DYE);
                 const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
-                if (Math.abs(u) < 1 && dd > QP.topD && qpH > QP.height + 0.15) {
+                if (wl === WALLS[TOMBSTONE.wall] && Math.abs(u) < 1 && dd > QP.topD && qpH > QP.height + 0.15) {
                     c.copy(TOMB_ICE);
                     if (qpH > QP.height + TOMBSTONE.h * (1 - u ** 4) ** 2 - 0.12) c.copy(LIP_DYE);
                 }
@@ -340,8 +340,7 @@ function courseBoard(lines) {
     return grp;
 }
 
-// The superpipe: signs at the top, orange flags all down both decks, and a
-// big banner across the top of the pipe.
+// The superpipe: signs at the top and orange flags all down both decks.
 function buildPipeDressing(scene, out) {
     for (const [s, side, lines] of [[2, 1, ['SUPERPIPE', '22 FT WALLS']], [2, -1, ['AIR OUT', 'BOTH WALLS']]]) {
         const grp = courseBoard(lines);
@@ -369,34 +368,55 @@ function buildPipeDressing(scene, out) {
             scene.add(g);
         }
     }
-    // Banner across the top of the pipe, high over the coping.
-    const z = -(PIPE.s0 + 6), span = PIPE.flat + PIPE.topD + 1.5;
-    const top = heightAt(span + 0.5, z) + 5;
+}
+
+// The pipe's finish: a checkered line across the snow right past the bottom
+// of the walls, and a tall feather banner on each side.
+function buildPipeFinish(scene) {
+    const z = -FINISH_S, span = 13;
     const canvas = document.createElement('canvas');
-    canvas.width = 1024; canvas.height = 128;
+    canvas.width = 128; canvas.height = 512;
     const g = canvas.getContext('2d');
-    g.fillStyle = '#1b2638'; g.fillRect(0, 0, 1024, 128);
-    g.fillStyle = '#ff5a1f'; g.fillRect(0, 0, 1024, 10); g.fillRect(0, 118, 1024, 10);
+    g.fillStyle = '#c4161c'; g.fillRect(0, 0, 128, 512);
+    for (let i = 0; i < 512 / 16; i++) for (const col of [0, 1]) {
+        g.fillStyle = (i + col) % 2 ? '#111' : '#fff';
+        g.fillRect(col * 16, i * 16, 16, 16);
+    }
+    g.save();
+    g.translate(76, 256); g.rotate(-Math.PI / 2);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = "italic 900 70px Impact, 'Arial Black', sans-serif";
-    g.fillStyle = '#7a0d10'; g.fillText("BIG AIR '99  SUPERPIPE", 516, 68);
-    g.fillStyle = '#ffd21f'; g.fillText("BIG AIR '99  SUPERPIPE", 512, 64);
+    g.font = "italic 900 64px Impact, 'Arial Black', sans-serif";
+    g.fillStyle = '#7a0d10'; g.fillText('FINISH', 3, 3);
+    g.fillStyle = '#ffd21f'; g.fillText('FINISH', 0, 0);
+    g.restore();
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
-    const bannerGeo = new THREE.PlaneGeometry(span * 2, span * 2 * 128 / 1024);
-    for (const back of [false, true]) {
-        const banner = new THREE.Mesh(bannerGeo, new THREE.MeshBasicMaterial({ map: tex }));
-        banner.position.set(0, top, z + (back ? -0.02 : 0.02));
-        if (back) banner.rotation.y = Math.PI;
-        scene.add(banner);
-    }
-    const pillarMat = new THREE.MeshLambertMaterial({ color: 0x333a46 });
+    const flagMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
     for (const side of [-1, 1]) {
-        const x = side * span, y0 = heightAt(x, z);
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.4, top - y0 + 1.2, 0.4), pillarMat);
-        pillar.position.set(x, (top + y0 + 1.2) / 2 - 0.3, z);
-        scene.add(pillar);
+        const x = side * span, y = heightAt(x, z);
+        const grp = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 5.2, 6), poleMat);
+        pole.position.y = 2.6;
+        // Feather banner: hangs off the pole on the side toward the run.
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 4.4), flagMat);
+        flag.position.set(-side * 0.6, 2.9, 0);
+        grp.add(pole, flag);
+        grp.position.set(x, y, z);
+        grp.rotation.y = side * 0.35;        // turned a little toward the rider coming down
+        scene.add(grp);
     }
+    // Checkered line across the snow, draped over the terrain.
+    const lineTex = checkerTexture();
+    lineTex.repeat.set(span * 2 / 1.5, 1);
+    const line = new THREE.PlaneGeometry(span * 2, 1.5, 48, 1).rotateX(-Math.PI / 2);
+    const pos = line.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i), pz = z + pos.getZ(i);
+        pos.setXYZ(i, px, heightAt(px, pz) + 0.04, pz);
+    }
+    line.computeVertexNormals();
+    scene.add(new THREE.Mesh(line, new THREE.MeshLambertMaterial({ map: lineTex })));
 }
 
 // Rope line with bamboo posts along the out-of-bounds edge, plus warning signs.
@@ -693,7 +713,7 @@ export function buildCourse(scene) {
     if (IS_PIPE) buildPipeDressing(scene, signs);
     else { buildFlags(scene); buildSigns(scene, signs); }
     buildBoundary(scene, signs);
-    buildFinish(scene);
+    if (IS_PIPE) buildPipeFinish(scene); else buildFinish(scene);
     const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
     if (!IS_PIPE) buildTube(scene);

@@ -51,10 +51,10 @@ const PIPE_GRADES = [
     [22, -0.38],    // drop-in
     [40, -0.38],
     [52, -0.30],    // into the pipe
-    [232, -0.30],
-    [250, -0.13],   // out the bottom, runout to the finish
-    [300, -0.10],
-    [340, -0.04],
+    [292, -0.30],
+    [308, -0.13],   // out the bottom: the finish, then a runout to stop in
+    [350, -0.10],
+    [380, -0.04],
 ];
 export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : BIGAIR_GRADES;
 
@@ -111,26 +111,30 @@ export const QP = wall(IS_PIPE
     : { side: -1, s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 });  // ~4.4 m out to the coping, ~3.7 m tall
 // The superpipe: two walls facing each other across a 17 m flat bottom,
 // ~6.5 m (22 ft) tall, 84° at the coping, 4 m decks on top.
-const PIPE_WALL = { s0: 48, s1: 240, rampTop: 12, rampBot: 16, R: 7.4, maxDeg: 84, deck: 4, back: 0.75 };
+const PIPE_WALL = { s0: 48, s1: 300, rampTop: 12, rampBot: 16, R: 7.4, maxDeg: 84, deck: 4, back: 0.75 };
 export const PIPE = { ...PIPE_WALL, flat: 8.5, ...wall({ ...PIPE_WALL }) };
 // Every wall on this level, for the terrain and the wall physics.
 export const WALLS = IS_PIPE
     ? [wall({ ...PIPE_WALL, side: -1, x0: -PIPE.flat }), wall({ ...PIPE_WALL, side: 1, x0: PIPE.flat })]
     : [QP];
-// One spot where the wall keeps going up past the deck: a tombstone.
-export const TOMBSTONE = { s: IS_PIPE ? OFF : 100, halfW: 5, h: 2.2, top: 0.6 };
+// One spot where the wall keeps going up past the deck: a tombstone. The
+// pipe has one twice as tall, on its right-hand wall.
+export const TOMBSTONE = IS_PIPE
+    ? { s: 175, halfW: 6, h: 4.4, top: 0.8, wall: 1 }
+    : { s: 100, halfW: 5, h: 2.2, top: 0.6, wall: 0 };
 // A rail on the deck, parallel to the coping.
 export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: IS_PIPE ? OFF : 56, s1: IS_PIPE ? OFF : 80, height: 0.45 };
 
 // Out of bounds. Between the groomed run and the rope line you can explore
 // the trees; past the rope (or off either end of the course) is bear country.
 export const S_MIN = -40;
-export const S_MAX = IS_PIPE ? 340 : 695;
+export const S_MAX = IS_PIPE ? 380 : 695;
 export const BOUNDS = { x: 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
 // The pipe level's groomed width takes in both decks.
 export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : 16;
 // Cross this on your board and the run's complete.
-export const FINISH_S = S_MAX - 40;
+// The pipe's finish is just past the bottom of the walls.
+export const FINISH_S = IS_PIPE ? 304 : S_MAX - 40;
 
 const STEP = 0.1;
 const table = [];
@@ -267,10 +271,11 @@ function wallHeight(QP, x, s) {
     // Tombstone: the wall carries on at the same angle above the deck, a
     // thin slab with a rounded top, then drops back down to the deck.
     const u = (s - TOMBSTONE.s) / TOMBSTONE.halfW;
-    if (QP === WALLS[0] && !IS_PIPE && Math.abs(u) < 1 && d > QP.topD) {
+    if (QP === WALLS[TOMBSTONE.wall] && Math.abs(u) < 1 && d > QP.topD) {
+        const tan = Math.tan(QP.maxDeg * Math.PI / 180);
         const e = TOMBSTONE.h * (1 - u ** 4) ** 2;
-        const back = QP.topD + 2 * TOMBSTONE.h / TAN_MAX + TOMBSTONE.top;
-        const ext = Math.min(e, (d - QP.topD) * TAN_MAX, (back - d) * TAN_MAX);
+        const back = QP.topD + 2 * TOMBSTONE.h / tan + TOMBSTONE.top;
+        const ext = Math.min(e, (d - QP.topD) * tan, (back - d) * tan);
         if (ext > 0) y += ext;
     }
     const env = smooth((s - QP.s0) / QP.rampTop) * smooth((QP.s1 - s) / QP.rampBot);
