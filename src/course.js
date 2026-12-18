@@ -7,6 +7,7 @@ import {
     WALLS, PIPE, wallAt, wallDepth, inHalfpipe,
 } from './profile.js';
 import { IS_PIPE } from './level.js';
+import { AD_ASPECT, drawAd } from './billboard.js';
 
 const W = COURSE_HALF_WIDTH;
 const X_EXTENT = 70;
@@ -209,6 +210,9 @@ function buildTrees(scene) {
             const x = side * (W + (side > 0 ? 4 : 8) + Math.pow(rand(), 1.6) * 48);
             const zz = -(s + rand() * 3);
             const scale = 0.8 + rand() * 0.9;
+            // Nothing growing on the billboard, or in front of it.
+            const ahead = zz + BILLBOARD[0];
+            if (ahead > -3 && ahead < 45 && Math.abs(x - BILLBOARD[1]) < 8) continue;
             trees.push({ x, z: zz, y: heightAt(x, zz), scale });
         }
     }
@@ -279,41 +283,65 @@ function buildFlags(scene) {
 
 // Roadside signs: chunky 90s course boards.
 function buildSigns(scene, out) {
-    const signs = [
+    for (const [s, side, lines] of [
         [65, 1, ['RAIL →', 'OLLIE ON']],
         [138, 1, ['TUBE →', 'STAY RIGHT']],
         [16, -1, ['← QUARTER', 'PIPE + RAIL']],
-        [150, 1, ['KICKER', '55-95 KM/H']],
-        [330, 1, ['STEP-DOWN', 'MAX 60 KM/H', '↓ BRAKE']],
-        [500, -1, ['← CLIFF', 'MAX 30 KM/H']],
-        [500, 1, ['CHUTE →', 'NO SPEED LIMIT']],
-    ];
-    const post = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5).translate(0, 1.3, 0);
-    const postMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
-    for (const [s, side, lines] of signs) {
-        const canvas = document.createElement('canvas');
-        canvas.width = 256; canvas.height = 128;
-        const g = canvas.getContext('2d');
-        g.fillStyle = '#ffd21f'; g.fillRect(0, 0, 256, 128);
-        g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 118);
-        g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        const size = lines.length > 2 ? 30 : 38;
-        g.font = `italic 900 ${size}px Impact, 'Arial Black', sans-serif`;
-        lines.forEach((l, i) => g.fillText(l, 128, 64 + (i - (lines.length - 1) / 2) * (size + 4)));
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.magFilter = THREE.NearestFilter;
-        const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), new THREE.MeshBasicMaterial({ map: tex }));
-        board.position.y = 2.6;
-        const grp = new THREE.Group();
-        const p1 = new THREE.Mesh(post, postMat); p1.position.x = -0.9;
-        const p2 = new THREE.Mesh(post, postMat); p2.position.x = 0.9;
-        grp.add(board, p1, p2);
-        const x = side * (W - 1.2);
+    ]) {
+        const grp = courseBoard(lines), x = side * (W - 1.2);
         grp.position.set(x, heightAt(x, -s), -s);
         grp.rotation.y = -side * 0.35;
         scene.add(grp);
         out.push({ group: grp, r: 1.3, h: 3.3 });
     }
+}
+
+function canvasTexture(canvas) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+}
+
+// The big MOSELEY ad, one per level, off to the side where you can't miss it:
+// [how far down the run, x, turned toward the run by].
+export const BILLBOARD = IS_PIPE ? [40, -25, 0.45] : [172, -24.5, 0.4];
+function buildBillboard(scene, out) {
+    const [s, bx, turn] = BILLBOARD, w = 10, h = w * 400 / 1024, z = -s;
+    const grp = new THREE.Group();
+    // Clear of the snow at both ends.
+    const ends = [-1, 1].map(k => [k * w / 2 * Math.cos(turn), -k * w / 2 * Math.sin(turn)]);
+    const ground = ends.map(([dx, dz]) => heightAt(bx + dx, z + dz));
+    const base = Math.max(...ground, heightAt(bx, z)) + 1.5;
+    const steel = new THREE.MeshLambertMaterial({ color: 0x33373d });
+    const back = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), steel);
+    back.position.y = h / 2;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: canvasTexture(drawAd()) }));
+    face.position.set(0, h / 2, 0.1);
+    grp.add(back, face);
+    for (const k of [-1, 1]) {
+        const drop = base - Math.min(...ground) + 0.6;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, drop + h, 8), steel);
+        post.position.set(k * w * 0.36, (h - drop) / 2, -0.2);
+        grp.add(post);
+    }
+    // Him: a cutout standing proud of the board, head and arm over the top.
+    const cw = 6.5, ch = cw * AD_ASPECT;
+    const him = new THREE.Mesh(new THREE.PlaneGeometry(cw, ch), new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+    him.visible = false;
+    him.position.set(w / 2 - cw / 2 + 0.15, ch / 2 + 0.06, 0.28);
+    new THREE.TextureLoader().load('assets/moseley-method.webp', tex => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        him.material.map = tex;
+        him.material.needsUpdate = true;
+        him.visible = true;
+    });
+    grp.add(him);
+    grp.position.set(bx, base, z);
+    grp.rotation.y = turn;
+    scene.add(grp);
+    out.push({ group: grp, r: 5.2, h: 5.7 });
 }
 
 // A yellow course board on two posts (see buildSigns).
@@ -719,6 +747,7 @@ export function buildCourse(scene) {
     if (IS_PIPE) buildPipeDressing(scene, signs);
     else { buildFlags(scene); buildSigns(scene, signs); }
     buildBoundary(scene, signs);
+    buildBillboard(scene, signs);
     if (IS_PIPE) buildPipeFinish(scene); else buildFinish(scene);
     const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);

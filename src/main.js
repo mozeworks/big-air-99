@@ -951,6 +951,7 @@ function game() {
         if (course.inBranches(x, -s, 2.5) || inQuarterPipe(x, s)) return false;
         if (!IS_PIPE && Math.abs(s - (TUBE.sIn + TUBE.sLip) / 2) < (TUBE.sLip - TUBE.sIn) / 2 + 6 && Math.abs(x - TUBE.x) < TUBE.hw + 5) return false;
         for (const r of course.rails) if (s > -r.a.z - 5 && s < -r.b.z + 5 && Math.abs(x - r.a.x) < 4) return false;
+        if (course.signs.some(({ group: g, r }) => Math.hypot(g.position.x - x, g.position.z + s) < r + 2.5)) return false;
         // Even: what's across from it on every side averages out to here, no steeper than a run.
         const y = heightAt(x, -s);
         for (let i = 0; i < 4; i++) {
@@ -974,7 +975,6 @@ function game() {
             $('trick').classList.remove('pop');
             $('toast').className = '';
             $('speed').textContent = 0;
-            $('speed').parentElement.classList.remove('hot');
             $('air').textContent = $('lip').textContent = '';
             $('oob').classList.remove('show');
         }
@@ -1517,13 +1517,11 @@ function game() {
         $('combo').classList.toggle('show', combo.count > 0);
         $('combo-mult').textContent = `×${combo.mult}`;
         $('combo-time').style.width = `${Math.max(0, combo.timer / COMBO_WINDOW) * 100}%`;
-        // Next feature ahead, how far, and how fast you can hit it.
+        // Next feature ahead, and how far.
         const next = FEATURES.find(f => f.lip > player.s && (f.side !== 'left' || player.s < CLIFF_S - 60 || player.pos.x < CLIFF_X));
         const toNext = next ? next.lip - player.s : Infinity;
-        const kmh = player.speed * 3.6;
         const warn = next && toNext < 160 && player.state === 'ride';
-        $('lip').textContent = warn ? `${next.name} ${Math.round(toNext)} m · MAX ${next.maxKmh}` : '';
-        $('speed').parentElement.classList.toggle('hot', !!warn && kmh > next.maxKmh);
+        $('lip').textContent = warn ? `${next.name} ${Math.round(toNext)} m` : '';
         const fight = player.grapple;
         $('mash').classList.toggle('show', !!fight && !fight.dead);
         if (fight) {
