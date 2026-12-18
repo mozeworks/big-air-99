@@ -21,10 +21,13 @@ const CRASH_TYPES = {
     grab: { label: 'Landed still holding the grab', parts: { wrist: 2, shoulder: 2.5, head: 3, ribs: 2, back: 1.5 } },
     sideways: { label: 'Landed sideways', parts: { knee: 4, ankle: 3, leg: 1.5, wrist: 1.5, head: 1 } },
     tree: { label: 'Hit a tree', parts: { head: 4, ribs: 3, shoulder: 2, leg: 2, back: 1 } },
+    stump: { label: 'Rode into a stump', parts: { leg: 3, knee: 3, ankle: 2, wrist: 2, ribs: 1 } },
     casedeck: { label: 'Cased the deck', parts: { ankle: 3, knee: 2, back: 2, ribs: 1, wrist: 1 } },
     flip: { label: 'Under-rotated the flip — landed on your head', parts: { head: 4, back: 3.5, shoulder: 2, wrist: 1.5 } },
     bear: { label: 'Mauled by a bear off trail', parts: { ribs: 3, shoulder: 3, back: 1, leg: 0.7, head: 1 } },
     barrel: { label: 'Clipped a barrel', parts: { knee: 3, ankle: 2.5, wrist: 2, shoulder: 1.5, ribs: 1, head: 1 } },
+    log: { label: 'Rode into a log', parts: { leg: 3, knee: 3, ankle: 2, wrist: 2, ribs: 1 } },
+    logslip: { label: 'Slipped off the log', parts: { ribs: 3.5, back: 2, shoulder: 2, wrist: 1.5, head: 1, knee: 1 } },
     rail: { label: 'Slipped off the rail', parts: { ribs: 3.5, back: 2, shoulder: 2, wrist: 1.5, head: 1, knee: 1 } },
 };
 

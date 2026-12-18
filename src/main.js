@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { SnowTrails } from './snowtrails.js';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE } from './course.js';
-import { IS_PIPE, pipeUnlocked, unlockPipe, goToLevel, BEST_KEY } from './level.js';
-import { Player, hangRate } from './player.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE, inDeepSnow } from './course.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER, LEVEL, LEVELS, NEXT_LEVEL, unlocked, unlock, goToLevel, BEST_KEY } from './level.js';
+import { planing, Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries, BoostArcs } from './fx.js';
 import { xraySVG } from './xray.js';
@@ -94,7 +94,7 @@ function game() {
     trails.applyTo(course.terrain.material);
     const body = new Body(!params.has('demo'));
     const spray = new Spray(scene);
-    const powder = new PowderCloud(scene, renderer);
+    const powder = IS_POWDER ? new PowderCloud(scene, renderer, 1800, 0xffffff, 0xd9e4f7) : new PowderCloud(scene, renderer);
     // Boost: a grey puff of smoke off the tail when it kicks in, a thin trail
     // while it burns, static crackling round him, and a shudder (see below).
     const smoke = new PowderCloud(scene, renderer, 260, 0xc4c8ce, 0x8a9099);
@@ -159,11 +159,16 @@ function game() {
                     const hv = Math.hypot(v.x, v.z) || 1;
                     const right = new THREE.Vector3(-v.z / hv, 0, v.x / hv);
                     // Stand on the side the rider faces, to shoot their front.
-                    const side = (p.switchStance !== p.rider.goofy) ? -1 : 1;
-                    const cp = apex.clone().addScaledVector(right, 11 * side).addScaledVector(v, 0.25 / hv * 6);
-                    cp.y = Math.max(heightAt(cp.x, cp.z) + 1.6, p.takeoff.y - 3.5);
-                    cam.photoPos.copy(cp);
-                    cam.mode = 'photo';
+                    const facing = (p.switchStance !== p.rider.goofy) ? -1 : 1;
+                    for (const side of IS_POWDER ? [facing, -facing] : [facing]) {
+                        const cp = apex.clone().addScaledVector(right, 11 * side).addScaledVector(v, 0.25 / hv * 6);
+                        // In the woods: only from where there's a clear shot of the whole jump.
+                        if (IS_POWDER && !clearShot(cp, p.pos, apex)) continue;
+                        cp.y = Math.max(heightAt(cp.x, cp.z) + 1.6, p.takeoff.y - 3.5);
+                        cam.photoPos.copy(cp);
+                        cam.mode = 'photo';
+                        break;
+                    }
                 }
             }
         },
@@ -171,10 +176,10 @@ function game() {
             sound.land(info.vn, quality);
             if (trick) sound.trick(trick.points);
             const v = p.vel;
-            if (Math.abs(p.pos.x) <= COURSE_HALF_WIDTH + 1) spray.emit(p.pos, { x: v.x * 0.3, y: 1, z: v.z * 0.3 }, Math.min(70, 15 + info.vn * 5), 4, 2.5);
+            if (!inDeepSnow(p.pos.x)) spray.emit(p.pos, { x: v.x * 0.3, y: 1, z: v.z * 0.3 }, Math.min(70, 15 + info.vn * 5), 4, 2.5);
             trails.crater(p.pos.x, -p.pos.z, 0.35 + Math.min(0.5, info.vn * 0.04), Math.min(1, 0.35 + info.vn * 0.05));
             // Landing in deep snow: a burst that hangs around you.
-            if (Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1) powder.emit(p.pos, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.min(90, 30 + info.vn * 6), 3.5, 2.2, 0.8);
+            if (inDeepSnow(p.pos.x)) powder.emit(p.pos, { x: v.x * (IS_POWDER ? 0.5 : 0.25), y: 1.2, z: v.z * (IS_POWDER ? 0.5 : 0.25) }, Math.min(IS_POWDER ? 110 : 90, 30 + info.vn * 6), IS_POWDER ? 6.5 : 3.5, IS_POWDER ? 2.6 : 2.2, IS_POWDER ? 0.7 : 0.8);
             cam.shake = Math.min(1, info.vn / 14);
             if (trick) {
                 showTrick(score(trick), quality);
@@ -200,8 +205,8 @@ function game() {
             breakCombo();
             showTrick({ name: 'Too Much Butter', points: 0 }, 'sketchy');
         },
-        onRailStart() {
-            sound.railOn();
+        onRailStart(p) {
+            sound.railOn(p.rail.r.log);
         },
         onRail(p, rail) {
             sound.railOff();
@@ -322,8 +327,8 @@ function game() {
                 runScore += OUTRUN_POINTS;
             }
             if (runScore > best) { best = runScore; try { localStorage.setItem(BEST_KEY, String(best)); } catch { } }
-            // Big-air finish unlocks the halfpipe.
-            unlockedNow = !IS_PIPE && unlockPipe();
+            // Finishing a level unlocks the next.
+            unlockedNow = !!NEXT_LEVEL && unlock(NEXT_LEVEL.id);
             // Halfpipe: the prize money goes with the score.
             payout = Math.max(500, Math.round(runScore * 0.25 / 50) * 50);
             celebration.payout = payout;
@@ -333,40 +338,45 @@ function game() {
 
     let payout = 0, unlockedNow = false;
     function showRunComplete() {
+        if (unlockedNow) toast(`${NEXT_LEVEL.name.toUpperCase()} UNLOCKED`);
         if (IS_PIPE) {
             showPanel(`
             <h1>SUPERPIPE CHAMP</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
             <p class="gear">PAYCHECK $${payout.toLocaleString()}</p>
-            <p>Best: ${best.toLocaleString()}</p>
-            <p class="keys"><b>ENTER</b> hike back up · <b>1</b> big air</p>`, false, 'finish');
+            <p>Best: ${best.toLocaleString()}</p>${whatNext()}`, false, 'finish');
+            startNextCount();
             return;
         }
-        if (unlockedNow) toast('HALFPIPE UNLOCKED');
-        // Big Air leads on to the next level: the halfpipe, after a short
-        // count (Enter goes now, 1 stays for another Big Air run).
         showPanel(`
-            <h1>RUN COMPLETE</h1>
+            <h1>${IS_POWDER ? 'POWDER DAY' : 'RUN COMPLETE'}</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
             ${outran ? `<p class="gear">OUTRAN THE AVALANCHE +${OUTRUN_POINTS.toLocaleString()}</p>` : ''}
-            <p>Best: ${best.toLocaleString()}</p>
-            <p class="gear">NEXT: SUPERPIPE in <span id="next-count">${NEXT_LEVEL_WAIT}</span></p>
-            <p class="keys"><b>ENTER</b> go now · <b>1</b> ride Big Air again</p>`, false, 'finish');
+            <p>Best: ${best.toLocaleString()}</p>${whatNext()}`, false, 'finish');
         startNextCount();
     }
-    // Countdown to the next level on the Big Air results screen. Stops if
-    // the panel goes away (restart, hike) or the rider picks Big Air again.
+    // Each level leads on to the next after a short count (Enter goes now,
+    // this level's own number stays for another run). The last one just stops.
+    function whatNext() {
+        const nth = id => LEVELS.findIndex(l => l.id === id) + 1;
+        if (!NEXT_LEVEL) return `<p class="keys"><b>ENTER</b> hike back up${LEVELS.filter(l => l.id !== LEVEL).map(l => ` · <b>${nth(l.id)}</b> ${l.name}`).join('')}</p>`;
+        return `<p class="gear">NEXT: ${NEXT_LEVEL.next} in <span id="next-count">${NEXT_LEVEL_WAIT}</span></p>
+            <p class="keys"><b>ENTER</b> go now · <b>${nth(LEVEL)}</b> ride ${LEVELS[nth(LEVEL) - 1].name} again</p>`;
+    }
+    // Countdown to the next level on the results screen. Stops if the panel
+    // goes away (restart, hike) or the rider picks this level again.
     const NEXT_LEVEL_WAIT = 8;
     let nextTimer = null;
     function stopNextCount() { clearInterval(nextTimer); nextTimer = null; }
     function startNextCount() {
         stopNextCount();
+        if (!NEXT_LEVEL) return;
         let left = NEXT_LEVEL_WAIT;
         nextTimer = setInterval(() => {
             const el = document.getElementById('next-count');
             if (!el || !panelOpen() || !player.finished || panelKind !== 'finish') return stopNextCount();
             left--;
-            if (left <= 0) { stopNextCount(); goToLevel('pipe'); }
+            if (left <= 0) { stopNextCount(); goToLevel(NEXT_LEVEL.id); }
             else el.textContent = left;
         }, 1000);
     }
@@ -444,12 +454,13 @@ function game() {
         // Level select: on the title card, or from the results screen.
         const atTitle = $('title').classList.contains('show') && !panelOpen();
         const atResults = $('panel').classList.contains('show') && player.finished;
-        if ((atTitle || atResults) && e.code === 'Digit1' && IS_PIPE) goToLevel('bigair');
-        // Big Air results: 1 stays for another run instead of moving on.
-        if (atResults && e.code === 'Digit1' && !IS_PIPE) { stopNextCount(); hikeBack(); return; }
-        if ((atTitle || atResults) && e.code === 'Digit2' && !IS_PIPE) {
-            if (pipeUnlocked()) goToLevel('pipe');
-            else toast('Halfpipe locked: finish a Big Air run first', true);
+        const pick = (atTitle || atResults) && LEVELS[['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)];
+        if (pick && pick.id === LEVEL) {
+            // Results: this level's own number stays for another run.
+            if (atResults) { stopNextCount(); hikeBack(); return; }
+        } else if (pick) {
+            if (unlocked(pick.id)) goToLevel(pick.id);
+            else toast(`${pick.name} locked: finish a ${LEVELS[LEVELS.indexOf(pick) - 1].name} run first`, true);
         }
         if (e.code === 'KeyC') { cam.cinematic = !cam.cinematic; toast(`Photo cam ${cam.cinematic ? 'ON' : 'OFF'}`); }
         if (e.code === 'KeyV') { retro = !retro; applyResolution(); toast(retro ? 'Retro pixels ON' : 'Retro pixels OFF'); }
@@ -460,7 +471,7 @@ function game() {
             // snapped (hike up for a new one) or it's an ambulance job.
             if (panelKind === 'crash' && !player.boardSnapped && !body.hospitalized) keepRiding();
             else if (body.hospitalized) { body.rehab(); restart(); }
-            else if (panelKind === 'finish' && !IS_PIPE) { stopNextCount(); unlockPipe(); goToLevel('pipe'); }
+            else if (panelKind === 'finish' && NEXT_LEVEL) { stopNextCount(); unlock(NEXT_LEVEL.id); goToLevel(NEXT_LEVEL.id); }
             else hikeBack();
         }
         if (e.code === 'KeyE' && panelOpen() && !body.hospitalized && body.injuries.length) {
@@ -573,11 +584,13 @@ function game() {
 
     function showTitle() {
         $('title').classList.add('show');
-        const open = IS_PIPE || pipeUnlocked();
+        const shut = LEVELS.findIndex(l => !unlocked(l.id));
         $('title-body').innerHTML = `<p class="levels">`
-            + `<span class="${IS_PIPE ? '' : 'on'}"><b>1</b> Big Air</span>`
-            + `<span class="${IS_PIPE ? 'on' : open ? '' : 'locked'}"><b>2</b> Halfpipe${open ? '' : ' 🔒'}</span></p>`
-            + (open ? '' : '<p class="lock-hint">Finish a Big Air run to unlock the halfpipe</p>')
+            + LEVELS.map((l, i) => {
+                const open = unlocked(l.id);
+                return `<span class="${l.id === LEVEL ? 'on' : open ? '' : 'locked'}"><b>${i + 1}</b> ${l.name}${open ? '' : ' 🔒'}</span>`;
+            }).join('') + '</p>'
+            + (shut < 0 ? '' : `<p class="lock-hint">Finish a ${LEVELS[shut - 1].name} run to unlock ${LEVELS[shut].name}</p>`)
             + `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
             + (body.injuries.length
                 ? `<h2 class="hurt">RIDING HURT — THIS RUN</h2>${effectsList(body.effects)}<h2>Because of</h2>${injuryList(body.injuries, true)}`
@@ -695,6 +708,13 @@ function game() {
     if (body.hospitalized) showHospital(); else showTitle();
 
     // -------------------------------------------------------- camera
+    // No trunk between here and any of these spots?
+    function clearShot(from, ...spots) {
+        return spots.every(to => {
+            for (let k = 0; k < 1; k += 0.07) if (course.inBranches(from.x + (to.x - from.x) * k, from.z + (to.z - from.z) * k, 0.6)) return false;
+            return true;
+        });
+    }
     // Step the rider's flight forward until it meets the snow.
     const _lp = new THREE.Vector3(), _lv = new THREE.Vector3();
     function predictLanding(p) {
@@ -866,8 +886,10 @@ function game() {
             // back to where it used to sit.
             const rate = 7 - q * 4 + (cam.tube || 0) * 6 - pq * 3;
             if (p.state !== 'crashed') { tmp2.x += p.vel.x * 0.75 / rate; tmp2.z += p.vel.z * 0.75 / rate; }
+            if (IS_POWDER) course.clearOfTrunks(tmp2);
             if (cam.snap) camera.position.copy(tmp2);
             else camera.position.lerp(tmp2, 1 - Math.exp(-rate * dt));
+            if (IS_POWDER) course.clearOfTrunks(camera.position, 0.5);
 
             // Aim just ahead of the rider at hip height: rider big in frame,
             // the run ahead filling the top half rather than sky.
@@ -964,7 +986,7 @@ function game() {
     }
     function campable(x, s) {
         if (course.inBranches(x, -s, 2.5) || inQuarterPipe(x, s)) return false;
-        if (!IS_PIPE && Math.abs(s - (TUBE.sIn + TUBE.sLip) / 2) < (TUBE.sLip - TUBE.sIn) / 2 + 6 && Math.abs(x - TUBE.x) < TUBE.hw + 5) return false;
+        if (IS_BIGAIR && Math.abs(s - (TUBE.sIn + TUBE.sLip) / 2) < (TUBE.sLip - TUBE.sIn) / 2 + 6 && Math.abs(x - TUBE.x) < TUBE.hw + 5) return false;
         for (const r of course.rails) if (s > -r.a.z - 5 && s < -r.b.z + 5 && Math.abs(x - r.a.x) < 4) return false;
         if (course.signs.some(({ group: g, r }) => Math.hypot(g.position.x - x, g.position.z + s) < r + 2.5)) return false;
         // Even: what's across from it on every side averages out to here, no steeper than a run.
@@ -1058,6 +1080,7 @@ function game() {
             if (lean > 0.04) input.left = true; else if (lean < -0.04) input.right = true;
             return;
         }
+        if (p.state === 'ride' && IS_POWDER) { powderLine(p); return; }
         if (p.state === 'ride') {
             const s = p.s, kmh = p.speed * 3.6;
             let targetX = 0;
@@ -1089,6 +1112,35 @@ function game() {
                 input.down = p.airTime > 0.1 && p.flip < target - 0.65;
             }
         }
+    }
+    // Down through the redwoods: big linked turns, bent round whatever's ahead.
+    let lineWas = 0;
+    function powderLine(p) {
+        const want = Math.sin(p.s / 13) * 0.55 - p.pos.x * 0.02;      // + is toward +x
+        let pick = 0, best = Infinity, room = 0;
+        for (let a = -0.9; a <= 0.91; a += 0.15) {
+            let clear = 34;
+            for (let d = 2; d < 34; d += 1.2) {
+                const x = p.pos.x + Math.sin(a) * d, z = p.pos.z - Math.cos(a) * d;
+                if (Math.abs(x) > 30 || course.inBranches(x, z, 1.3) || woodAhead(x, z)) { clear = d; break; }
+            }
+            const cost = (34 - clear) * 0.16 + Math.abs(a - want) * 0.8 + Math.abs(a - lineWas) * 0.5;
+            if (cost < best) { best = cost; pick = a; room = clear; }
+        }
+        lineWas = pick;
+        const off = wrapYaw(p.yaw) + pick;      // yaw is + toward -x
+        if (off > 0.05) input.right = true; else if (off < -0.05) input.left = true;
+        if (p.s < 40) input.up = true;
+        if (room < 18 && p.speed > 9) input.down = true;
+    }
+    // Logs and stumps, with room to spare.
+    function woodAhead(x, z) {
+        for (const t of course.stumps) if (Math.hypot(t.x - x, t.z - z) < t.r + 1) return true;
+        for (const r of course.rails) {
+            const t = Math.max(0, Math.min(r.len, ((x - r.a.x) * r.dir.x + (z - r.a.z) * r.dir.z) / (1 - r.dir.y * r.dir.y)));
+            if (Math.hypot(r.a.x + r.dir.x * t - x, r.a.z + r.dir.z * t - z) < 1.6) return true;
+        }
+        return false;
     }
     const wrapYaw = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -1304,6 +1356,8 @@ function game() {
             normalAt(player.pos.x, player.pos.z, player.normal);
         }
         player.syncVisual(real, sp > 1 ? BRAKE : NO_KEYS, time);
+        powderSink *= Math.exp(-2.5 * real);            // up out of the deep snow as he stops
+        player.rider.root.position.y -= powderSink;
         celebration.update(real, camera);
         camera.position.copy(celebration.camPos);
         if (celebration.look && celebration.t > 0.05) cam.look.lerp(celebration.look, 1 - Math.exp(-3 * real));
@@ -1357,16 +1411,30 @@ function game() {
     // carve, a wide smear when it skids sideways or brakes, deeper in powder.
     // A wipeout plows a body-wide furrow.
     const _f = new THREE.Vector3();
-    let powderSink = 0, powderAcc = 0;
+    let powderSink = 0, nose = 0, powderAcc = 0, plume = 0;
     function stampTrails(dt) {
         const p = player;
         // Off the groomer the board rides a few inches down in the powder and
         // throws a cloud behind it, turning or not.
-        const inPowder = p.state === 'ride' && Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1 && p.heightAboveGround < 0.15;
+        const inPowder = p.state === 'ride' && inDeepSnow(p.pos.x) && p.heightAboveGround < 0.15;
         // Slow, the board wallows a boot-top deep; with speed it planes up.
-        const sinkTo = inPowder ? 0.24 - Math.min(0.09, p.speed * 0.0045) : 0;
+        // On the powder level he's knee deep at a crawl, then comes up on top
+        // and skims, dipping a little laid into a turn and over the soft spots.
+        const plane = IS_POWDER ? planing(p.speed) : 0;
+        const sinkTo = !inPowder ? 0 : IS_POWDER ? 0.36 - plane * 0.35 + Math.abs(p.lean || 0) * 0.07 + plane * 0.025 * Math.sin(p.s * 0.45)
+            : 0.24 - Math.min(0.09, p.speed * 0.0045);
         powderSink += (sinkTo - powderSink) * Math.min(1, dt * (inPowder ? 4 : 8));
-        p.rider.root.position.y -= powderSink;
+        // (With a panel up he isn't being placed each frame: he'd sink away.)
+        if (!panelOpen()) {
+            p.rider.root.position.y -= powderSink;
+            // Nose up out of it, whichever end is leading: most as he climbs
+            // onto the plane, easing off once he's skimming.
+            const lead = p.switchStance ? -1 : 1;
+            const up = IS_POWDER && inPowder && !p.butter ? lead * Math.min(1, p.speed / 5) * (0.17 - plane * 0.07) : 0;
+            nose += (up - nose) * Math.min(1, dt * 5);
+            p.rider.root.rotateX(nose);
+            p.rider.root.position.y += Math.abs(nose) * 0.35;      // weight back: the tail stays at the surface
+        }
         if (inPowder && p.speed > 2) {
             // A steady bow wave off the board, much more when it's turned
             // across the fall line and throwing snow.
@@ -1374,10 +1442,23 @@ function game() {
             const f = p.forward(_f);
             const along = sp > 0.5 ? Math.abs(f.x * v.x + f.z * v.z) / sp : 1;
             const skid = Math.sqrt(Math.max(0, 1 - along * along));
-            powderAcc += dt * (22 + p.speed * 2.2 + skid * 100);
+            powderAcc += dt * ((22 + p.speed * 2.2) * (1 - plane * 0.5) + skid * 100);
             const n = Math.floor(powderAcc);
             powderAcc -= n;
-            if (n) powder.emit(p.pos, { x: v.x * 0.35, y: 0.9 + p.speed * 0.05 + skid * 1.5, z: v.z * 0.35 }, n, 1.4 + skid * 2.5, 1.4, 0.8 + skid * 0.5);
+            // Laid over in deep snow it throws a wall of it off the edge, out
+            // the far side of the turn and back over his shoulder.
+            const lay = IS_POWDER && !p.butter ? Math.min(1, Math.abs(p.lean || 0) / 0.45) * Math.min(1, p.speed / 14) : 0;
+            if (lay > 0.25) {
+                const out = Math.sign(p.lean);                                       // across the way he's going
+                plume += dt * lay * 230;
+                const m = Math.floor(plume);
+                plume -= m;
+                tmp3.set(p.pos.x - v.z / sp * out * 0.35, p.pos.y, p.pos.z + v.x / sp * out * 0.35);
+                if (m) powder.emit(tmp3, { x: v.x * 0.45 - v.z / sp * out * 4.5 * lay, y: 1.8 + lay * 2.6, z: v.z * 0.45 + v.x / sp * out * 4.5 * lay }, m, 1.8, 2.4, 0.8);
+            }
+            // Up on the plane it comes off the tail, so you can see the board.
+            const back = sp > 0.5 ? plane * 0.8 / sp : 0;
+            if (n) powder.emit(tmp3.set(p.pos.x - v.x * back, p.pos.y - v.y * back, p.pos.z - v.z * back), { x: v.x * 0.35, y: 0.9 + p.speed * 0.05 + skid * 1.5, z: v.z * 0.35 }, n, 1.4 + skid * 2.5, 1.4, 0.8 + skid * 0.5);
         }
         if (p.state === 'ride' && p.heightAboveGround < 0.15) {
             const v = p.vel, sp = Math.hypot(v.x, v.z);
@@ -1385,10 +1466,10 @@ function game() {
             const along = sp > 0.5 ? Math.abs(f.x * v.x + f.z * v.z) / sp : 1;
             const skid = Math.sqrt(Math.max(0, 1 - along * along));
             const b = p.butter?.held ? p.butter.k : 0;   // up on one end: a smear from just that
-            const w = 0.34 + skid * 1.3 + b * 0.12;
+            const w = (IS_POWDER ? 0.62 + Math.abs(p.lean || 0) * 0.7 : 0.34) + skid * 1.3 + b * 0.12;
             const at = b > 0.3 ? p.butterAt : p.pos;
-            const powder = Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1;
-            const depth = Math.min(1, (powder ? 0.8 : 0.55) + skid * 0.3 + Math.abs(p.lean || 0) * 0.5);
+            const powder = inDeepSnow(p.pos.x);
+            const depth = Math.min(1, (IS_POWDER ? 0.85 - planing(p.speed) * 0.4 : powder ? 0.8 : 0.55) + skid * 0.3 + Math.abs(p.lean || 0) * 0.5);
             trails.board(at.x, -at.z, w, depth, sp > 0.3);
         } else if (p.state === 'crashed' && p.pos.y - p.groundY < 0.6) {
             trails.board(p.pos.x, -p.pos.z, 0.7, 0.8, true);
@@ -1478,7 +1559,7 @@ function game() {
         // Spray off the board edge while carving or braking.
         if (player.butter?.held && player.butter.k > 0.5) {
             if (Math.random() < 0.5) {
-                const v = player.vel, off = Math.abs(player.pos.x) > COURSE_HALF_WIDTH + 1;
+                const v = player.vel, off = inDeepSnow(player.pos.x);
                 (off ? powder : spray).emit(player.butterAt, { x: v.x * 0.35, y: 0.9, z: v.z * 0.35 }, 1, 1.2, off ? 0.9 : 1, off ? 0.6 : undefined);
             }
         } else if (player.state === 'ride' && player.speed > 6 && !player.butter?.held) {
@@ -1487,7 +1568,7 @@ function game() {
                 const v = player.vel;
                 tmp.copy(player.pos);
                 // Off the groomer it's soft powder, not hard-pack chips.
-                if (Math.abs(player.pos.x) > COURSE_HALF_WIDTH + 1) powder.emit(tmp, { x: v.x * 0.3, y: 1.6, z: v.z * 0.3 }, Math.round(carve * 1.5), 3, 1.8, 0.9);
+                if (inDeepSnow(player.pos.x)) powder.emit(tmp, { x: v.x * 0.3, y: 1.6, z: v.z * 0.3 }, Math.round(carve * 1.5), 3, 1.8, 0.9);
                 else spray.emit(tmp, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.round(carve * 3), 2.4, 1.6);
             }
         }

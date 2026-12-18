@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { IS_PIPE } from './level.js';
+import { IS_PIPE, IS_POWDER } from './level.js';
 import { qpHeight } from './profile.js';
 import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, wallAt, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
@@ -11,6 +11,11 @@ import { readyPose, mountPose, fightPose, hikePose, mountSpin, DROP_INS, DROP_IN
 const G = 9.81;
 const MU = 0.05, MU_BRAKE = 0.5;
 const DRAG = 0.0036, DRAG_TUCK = 0.0024, DRAG_BRAKE = 0.007;
+// Deep powder: it holds you back, so steeps that would be terrifying on
+// hardpack just flow, and the edge lets go a little: long, surfy turns.
+const POWDER_DRAG = IS_POWDER ? 2.3 : 1, PLANE_DRAG = IS_POWDER ? 1.8 : 1;
+// 0 wallowing in deep snow, 1 up on top of it and skimming (speed in m/s).
+export const planing = v => { const t = Math.max(0, Math.min(1, (v - 3) / 6)); return t * t * (3 - 2 * t); };
 const BOOST_ACC = 4;   // m/s² while boosting (the meter is run by main.js)
 
 // Hang time: off a big jump the rider travels the same arc, just slower
@@ -26,7 +31,7 @@ export function hangRate(vy, height, big) {
     return 1 - HANG * tall * Math.exp(-u * u);
 }
 const TURN_RATE = 1.8;
-const GRIP = 8;
+const GRIP = IS_POWDER ? 5.5 : 8;
 // Ollie pop speed (m/s off the snow): a quick tap to a fully loaded pop.
 const POP_MIN = 2.2, POP_RANGE = 1.8;
 const SPIN_RATE = Math.PI * 2 * 0.95;
@@ -280,6 +285,7 @@ export class Player {
             }
             this.railCooldown = Math.max(0, this.railCooldown - dt);
             if (this.state === 'ride' || this.state === 'air') this.checkBarrels();
+            if (this.state === 'ride' || this.state === 'air') this.checkStumps();
             if (this.state !== 'crashed') this.checkTrees();
             if (this.state !== 'crashed') this.checkBounds(dt);
             if (this.state === 'ride' && this.s > FINISH_S && !this.finished && !this.bearing) {
@@ -328,7 +334,7 @@ export class Player {
         const mu = butter ? BUTTER_MU : input.down ? MU_BRAKE : MU;
         const drag = butter ? DRAG : input.down ? DRAG_BRAKE : input.up ? DRAG_TUCK : DRAG;
         if (speed > 1e-3) {
-            const decel = (mu * G * n.y + drag * speed * speed) * h;
+            const decel = (mu * G * n.y + drag * (POWDER_DRAG + (PLANE_DRAG - POWDER_DRAG) * planing(speed)) * speed * speed) * h;
             v.multiplyScalar(Math.max(0, speed - decel) / speed);
         }
         // Skating at the start deck.
@@ -788,6 +794,23 @@ export class Player {
         }
     }
 
+    // Come down on top of a stump and you pop off it. Ride into one and it wins.
+    checkStumps() {
+        for (const t of this.course.stumps) {
+            if (Math.hypot(this.pos.x - t.x, this.pos.z - t.z) > t.r + 0.25) continue;
+            const v = this.vel, was = this._prev.y;
+            if (this.pos.y > t.top + 0.1) continue;
+            if (this.state === 'air' && was > t.top - 0.3 && v.y < 1.5) {
+                this.pos.y = t.top + 0.1;
+                v.y = Math.max(v.y, 4);
+                const g = this.grab, spun = Math.abs(this.spinVel) > 2;
+                const name = g.held && g.type ? `${GRAB_NAMES[g.type]} Stump Bonk` : spun ? 'Spinning Stump Bonk' : 'Stump Bonk';
+                this.events.onBonk?.(this, { name, points: 350 + (g.held ? 200 : 0) + (spun ? 150 : 0) }, false);
+            } else if (this.pos.y < t.top - 0.2) this.startCrash('stump', this.speed * 0.6 + 3);
+            return;
+        }
+    }
+
     // ------------------------------------------------------------ rail
 
     checkRail() {
@@ -808,7 +831,7 @@ export class Player {
         // Generous catch when coming down onto it, like SSX's rail magnet.
         if (this.state === 'air' && lateral < 0.6 && dy > -0.25 && dy < 1.2 && this.vel.y < 0.5) this.startRail(r, t);
         // Riding into it at snow level takes your legs out.
-        else if (this.state === 'ride' && lateral < 0.3 && dy < -0.25 && dy > -1.2) this.startCrash('rail', this.speed * 0.6 + 3);
+        else if (this.state === 'ride' && lateral < (r.log ? 0.6 : 0.3) && dy < -0.25 && dy > -1.2) this.startCrash(r.log ? 'log' : 'rail', this.speed * 0.6 + 3);
     }
 
     // What you did in the air on the way to the rail. Just hopping on isn't a trick.
@@ -859,7 +882,7 @@ export class Player {
         if (Math.abs(rail.balance) > 1) {
             this.vel.copy(r.dir).multiplyScalar(rail.speed);
             this.vel.x += Math.sign(rail.balance) * 2;
-            this.startCrash('rail', rail.speed * 0.5 + 4);
+            this.startCrash(r.log ? 'logslip' : 'rail', rail.speed * 0.5 + 4);
             return;
         }
 
@@ -879,11 +902,12 @@ export class Player {
 
     exitRail(popped) {
         const rail = this.rail;
+        const name = rail.r.log ? (rail.type === '50-50' ? 'Log Slide' : 'Log Boardslide') : rail.type;
         const grind = Math.round((100 + rail.dist * 45 * (rail.type === 'Boardslide' ? 1.3 : 1)) / 10) * 10;
         // The trick onto it pays out with the grind, if you held on.
         const { trick } = rail;
         this.events.onRail?.(this, {
-            name: trick ? `${trick.name} to ${rail.type}` : rail.type,
+            name: trick ? `${trick.name} to ${name}` : name,
             points: grind + (trick?.points ?? 0), dist: rail.dist,
         });
         this.railCooldown = 0.6;
@@ -925,6 +949,7 @@ export class Player {
         else for (const r of this.course.rails) {
             if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - r.a.x) < 1.3) x = r.a.x - Math.sign(r.a.x) * 1.3;
         }
+        if (IS_POWDER) x = this.course.clearX(x, s, edge);      // not nose to a redwood
         const beaten = this.bearsBeaten;   // same run
         this.reset(s, x, inPipe ? this.pos.y : Infinity);
         this.bearsBeaten = beaten;
@@ -1119,7 +1144,8 @@ export class Player {
 
     returnToTrail() {
         const s = this.s < BOUNDS.sMin ? 10 : this.s > BOUNDS.sMax ? BOUNDS.sMax - 60 : this.s;
-        this.pos.set(0, heightAt(0, -s), -s);
+        const x = IS_POWDER ? this.course.clearX(0, s, COURSE_HALF_WIDTH - 2) : 0;
+        this.pos.set(x, heightAt(x, -s), -s);
         this.state = 'ride';
         this.yaw = 0;
         this.vel.set(0, 0, -6);

@@ -22,6 +22,7 @@ browser caching, so edits show up on a normal reload.)
 | `/?demo=rail` | Takes the rail first |
 | `/?demo=chute` | Takes the chute instead of the cliff |
 | `/?demo=late` | Holds the grab into the landing |
+| `/?level=pipe` · `/?level=powder` | The halfpipe / deep powder in the redwoods (`&demo` works on powder too) |
 | `/?avalanche` | Sets off an avalanche every run (normally about 1 run in 25) |
 | `/?pose=methodTweak` | Turntable of a rider pose (`ride`, `tuck`, `air`, `flipTuck`, `slide`, `crash`, or a grab name — `method`, `indy`, `tail`, `shifty` — to animate it) |
 
@@ -68,6 +69,15 @@ Every so often (30-90 s apart) a snow flurry blows through for 4-8 seconds. `/?f
 
 The arrow keys also steer, if you prefer them.
 
+## Deep powder
+
+Level 3, unlocked by finishing the halfpipe. No groomers: a wide gully of
+untracked snow through the redwoods, with gullies to carve, wind lips, three
+cliff bands (the big one drops about 9 m; there's always a way round),
+fallen logs to slide, stumps to bonk and a run of pillows at the bottom. Deep
+snow holds you back a bit and lets the edge go, so turns are long and surfy.
+Trees, and the sides of stumps and logs, don't move.
+
 ## How getting hurt works
 
 - Every landing is scored by how hard you hit *into* the slope (m/s), whether the
@@ -100,6 +110,8 @@ The arrow keys also steer, if you prefer them.
   physics sim so cruising off the lip lands clean on the landing, tucking +
   ollieing overshoots into injury territory.
 - `src/course.js` — terrain mesh, trees, flags, backdrop, collision.
+- `src/powder.js` / `src/redwoods.js` — the powder level: its shape and what
+  stands where / the trees, logs, stumps and cliff rock you see.
 - `src/rider.js` — articulated rider; poses + two-bone IK for arms and legs.
 - `src/player.js` — physics, carving, ollie, spins, grabs, landing evaluation.
 - `src/injury.js` — injury model and persistence.

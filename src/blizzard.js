@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { campPose } from './offboard.js';
 import { buildDog } from './celebrate.js';
-import { IS_PIPE } from './level.js';
+import { IS_PIPE, IS_POWDER } from './level.js';
 
 // Now and then the weather turns on him. The snow closes in until he's riding
 // blind, so he digs in behind a wall of snow blocks with his little stove,
 // eats an energy bar, sleeps it off with the dog curled up against him, and
 // wakes up to a bluebird morning.
 export const BLIZZARD_CHANCE = 0.08;                 // of a run having one
-const FROM_S = IS_PIPE ? 60 : 90, TO_S = IS_PIPE ? 170 : 430;   // where it rolls in
+// (Deep powder: only in the open field up top. Blind in the redwoods is no fun.)
+const FROM_S = IS_PIPE ? 60 : IS_POWDER ? 40 : 90, TO_S = IS_PIPE ? 170 : IS_POWDER ? 80 : 430;   // where it rolls in
 const BUILD = 6;                                     // seconds from first flakes to blind
-const BLIND = IS_PIPE ? 24 : 13;                     // how far you can see at its worst (the pipe's camera hangs further back)
+const BLIND = IS_PIPE ? 24 : IS_POWDER ? 20 : 13;                     // how far you can see at its worst (the pipe's camera hangs further back)
 const CLOSE = 0.7;                                   // the last of it going white
 const CLEAR = 2.5;                                   // and how fast it blows over
 

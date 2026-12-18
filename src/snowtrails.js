@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { S_MIN, S_MAX, COURSE_HALF_WIDTH } from './profile.js';
+import { IS_POWDER } from './level.js';
 
 // Tracks in the snow. A top-down texture covers the whole hill (x across,
 // s down the fall line). The board, landings and wipeouts stamp into it on
@@ -35,7 +36,8 @@ const stampFS = /* glsl */`
     // stroke is a bowl.
     float groove(vec2 p) {
         float r = length(vec2(p.x, p.y - clamp(p.y, 0.0, vInfo.z))) / (0.5 * vInfo.y);
-        return max(0.0, 1.0 - r * r);
+        float g = max(0.0, 1.0 - r * r);
+        return ${IS_POWDER ? 'g * sqrt(g)' : 'g'};         // deep snow slumps: soft shoulders
     }
     void main() {
         // Average 3x3 samples over the texel. A groove is only a few texels
@@ -92,7 +94,7 @@ export class SnowTrails {
             trailTex: { value: this.rt.texture },
             trailTexel: { value: this.texel },
             trailSun: { value: SUN },
-            trailHalfW: { value: COURSE_HALF_WIDTH },
+            trailHalfW: { value: IS_POWDER ? -5 : COURSE_HALF_WIDTH },   // powder starts here: everywhere, on that level
         };
         this.ghostTracks();
     }
@@ -108,10 +110,11 @@ export class SnowTrails {
     }
 
     // Lines left by riders before you, so the run never looks brand new.
+    // (On the powder level, just one other set of tracks.)
     ghostTracks() {
         let seed = 11;
         const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-        for (let k = 0; k < 9; k++) {
+        for (let k = IS_POWDER ? 8 : 0; k < 9; k++) {
             const powder = k >= 7;
             let x = powder ? (k === 7 ? 1 : -1) * (COURSE_HALF_WIDTH + 4 + rand() * 10) : (rand() * 2 - 1) * COURSE_HALF_WIDTH * 0.8;
             const amp = 2 + rand() * 5, wave = 9 + rand() * 10, ph = rand() * 6;
@@ -197,7 +200,8 @@ export class SnowTrails {
                     uniform vec2 trailTexel;
                     uniform vec2 trailSun;
                     uniform float trailHalfW;
-                    float trailHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+                    // (Not the usual sin() one: this far from the origin it repeats in rows.)
+                    float trailHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
                 .replace('#include <color_fragment>', `#include <color_fragment>
                     {
                         vec2 tuv = vec2((vTrailW.x + ${XE.toFixed(1)}) / ${(2 * XE).toFixed(1)}, (-vTrailW.z - (${S_MIN.toFixed(1)})) / ${SPAN.toFixed(1)});
@@ -218,10 +222,12 @@ export class SnowTrails {
                     {
                         // Sparkle: tiny glints that flick on and off as the camera moves.
                         vec3 vd = normalize(cameraPosition - vTrailW);
-                        vec2 cell = floor(vTrailW.xz * 9.0);
-                        float h = trailHash(cell + floor(vd.xz * 40.0));
+                        vec2 cell = floor(vTrailW.xz * 22.0);
+                        // The view part is scaled so it can't cancel out a step
+                        // of the cell part, which drew rows of glints.
+                        float h = trailHash(cell + 17.0 * floor(vd.xz * 40.0));
                         float dist = length(cameraPosition - vTrailW);
-                        float glint = step(0.9965, h) * smoothstep(40.0, 6.0, dist) * smoothstep(0.15, 0.4, vd.y);
+                        float glint = step(0.9975, h) * smoothstep(40.0, 6.0, dist) * smoothstep(0.15, 0.4, vd.y);
                         float pw = smoothstep(trailHalfW + 0.5, trailHalfW + 3.0, abs(vTrailW.x));
                         totalEmissiveRadiance += glint * mix(0.35, 0.8, pw) * vec3(0.9, 0.95, 1.0);
                     }`);

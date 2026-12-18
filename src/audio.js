@@ -1,3 +1,5 @@
+import { IS_POWDER } from './level.js';
+
 // All sound is synthesized with WebAudio — no sample files. Continuous
 // layers (snow hiss, wind, rail grind) are driven every frame from the
 // player's state; one-shots (pop, landing slap, crash, bear…) fire on events.
@@ -113,11 +115,11 @@ export class Sound {
         const t = this.ctx.currentTime;
         // Gliding: a soft low hush, quieter than the carve itself.
         this.set(this.snow,
-            onSnow ? 0.025 + sp * 0.1 + brake * 0.25 * Math.min(1, kmh / 30) : 0,
-            500 + sp * 1000 + brake * 1800);
+            onSnow ? (IS_POWDER ? 0.05 + bite * sp * 0.14 : 0.025) + sp * 0.1 + brake * 0.25 * Math.min(1, kmh / 30) : 0,
+            (500 + sp * 1000 + brake * 1800) * (IS_POWDER ? 0.6 : 1));
         // Edge hiss: louder and brighter with speed and lean, with a little
         // random flutter so it sounds like snow being cut, not a steady tone.
-        const cut = carve * Math.min(1, 0.15 + sp * 1.1);
+        const cut = carve * Math.min(1, 0.15 + sp * 1.1) * (IS_POWDER ? 0.3 : 1);   // deep snow hushes it
         const flutter = 0.85 + Math.random() * 0.3;
         this.edge.gain.gain.setTargetAtTime(cut * 0.34 * flutter, t, 0.05);
         this.edge.filter.frequency.setTargetAtTime(1900 + sp * 2400 + bite * 900, t, 0.08);
@@ -125,7 +127,7 @@ export class Sound {
         this.crunch.filter.frequency.setTargetAtTime(380 + sp * 500, t, 0.08);
         // Fast, hard turn: the edge starts to chatter.
         const chat = Math.max(0, bite * sp - 0.45) * 2;
-        this.chatter.gain.gain.setTargetAtTime(onSnow ? chat * 0.05 * (0.4 + Math.random()) : 0, t, 0.05);
+        this.chatter.gain.gain.setTargetAtTime(onSnow && !IS_POWDER ? chat * 0.05 * (0.4 + Math.random()) : 0, t, 0.05);
         // Switching edges: a quick "shk" swish as the board rolls over.
         const turn = onSnow && bite > 0.35 ? Math.sign(p.lean) : 0;
         if (turn && this.lastTurn && turn !== this.lastTurn && kmh > 15) {
@@ -143,19 +145,20 @@ export class Sound {
         const t = this.ctx.currentTime;
         const sp = on ? Math.min(1, p.rail.speed / 18) : 0;
         const bal = on ? Math.abs(p.rail.balance) : 0;           // scraping harder when you're off-balance
+        const wood = on && p.rail.r.log;                          // a log: no ring to it, just the scrape
         const level = on ? 0.5 + sp * 0.4 + bal * 0.3 : 0;
         this.grindPhase += 0.016 * (3 + sp * 5);
         this.grindBank.forEach((b, i) => {
             const chatter = 0.45 + Math.random() * 0.9;
-            b.gain.gain.setTargetAtTime(level * (0.28 - i * 0.04) * chatter, t, 0.025);
+            b.gain.gain.setTargetAtTime(level * (wood ? 0.02 : 0.28 - i * 0.04) * chatter, t, 0.025);
             b.filter.frequency.setTargetAtTime(b.f * (0.85 + sp * 0.5) * (1 + Math.sin(this.grindPhase + i * 1.7) * 0.04), t, 0.05);
         });
-        this.grindGrit.gain.gain.setTargetAtTime(level * 0.1 * (0.3 + Math.random()), t, 0.02);
+        this.grindGrit.gain.gain.setTargetAtTime(level * (wood ? 0.16 : 0.1) * (0.3 + Math.random()), t, 0.02);
         this.grindRumble.gain.gain.setTargetAtTime(level * 0.28 * (0.7 + Math.random() * 0.6), t, 0.04);
         // Stick-slip screech: wavers in and out, a touch sharper when balance is shaky.
         const slip = Math.max(0, Math.sin(this.grindPhase * 1.3) + Math.sin(this.grindPhase * 3.1 + 1) * 0.6);
         this.screech.forEach((o, i) => {
-            o.g.gain.setTargetAtTime(on ? level * 0.012 * slip * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
+            o.g.gain.setTargetAtTime(on && !wood ? level * 0.012 * slip * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
             o.o.frequency.setTargetAtTime((1700 + sp * 1300 + bal * 400 + i * 41) * (1 + Math.sin(this.grindPhase * 2 + i) * 0.015), t, 0.04);
         });
     }
@@ -307,9 +310,14 @@ export class Sound {
     }
 
     // Landing on the rail: a sharp steel clank that rings, then the scrape takes over.
-    railOn() {
+    railOn(log = false) {
         if (!this.ctx) return;
         const t = this.now;
+        if (log) {                                                // a hollow knock, bark crunching
+            this.tone(t, 0.16, 0.5, 'sine', 150, 80);
+            this.burst(t, 0.12, 0.5, 'bandpass', 480, 2, 260);
+            return;
+        }
         this.burst(t, 0.07, 0.7, 'highpass', 2500, 1);
         this.burst(t, 0.25, 0.35, 'bandpass', 1800, 6, 900);
         [[930, 0.5], [1470, 0.4], [2310, 0.3], [3720, 0.2]].forEach(([f, d], i) => this.ring(t, f, d, 0.1 - i * 0.015));

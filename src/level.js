@@ -1,28 +1,43 @@
-// Which level this page is: the big-air run (default) or the halfpipe
-// (?level=pipe). The terrain, physics and finish are all built from module
-// constants, so switching levels reloads the page with the other one.
+// Which level this page is: the big-air run (default), the halfpipe
+// (?level=pipe) or deep powder in the redwoods (?level=powder). The terrain,
+// physics and finish are all built from module constants, so switching levels
+// reloads the page with the other one.
 const params = new URLSearchParams(location.search);
-export const LEVEL = params.get('level') === 'pipe' ? 'pipe' : 'bigair';
-export const IS_PIPE = LEVEL === 'pipe';
+// In order: finishing one opens the next.
+export const LEVELS = [
+    { id: 'bigair', name: 'Big Air' },
+    { id: 'pipe', name: 'Halfpipe', next: 'SUPERPIPE' },
+    { id: 'powder', name: 'Deep Powder', next: 'DEEP POWDER' },
+];
+export const LEVEL = LEVELS.some(l => l.id === params.get('level')) ? params.get('level') : 'bigair';
+export const IS_BIGAIR = LEVEL === 'bigair', IS_PIPE = LEVEL === 'pipe', IS_POWDER = LEVEL === 'powder';
+export const LEVEL_INDEX = LEVELS.findIndex(l => l.id === LEVEL);
+export const NEXT_LEVEL = LEVELS[LEVEL_INDEX + 1] ?? null;
 
-// Finishing the big-air run unlocks the halfpipe.
-const UNLOCK_KEY = 'snowboard.unlocked.pipe';
-export function pipeUnlocked() {
-    try { return localStorage.getItem(UNLOCK_KEY) === '1' || params.has('unlock'); } catch { return false; }
+// Best score is kept per level.
+const bestKey = id => id === 'bigair' ? 'snowboard.best' : `snowboard.best.${id}`;
+export const BEST_KEY = bestKey(LEVEL);
+
+const unlockKey = id => `snowboard.unlocked.${id}`;
+export function unlocked(id) {
+    const i = LEVELS.findIndex(l => l.id === id);
+    if (i <= 0 || id === LEVEL || params.has('unlock')) return true;
+    try {
+        // Finished the level before it back when it was the last one: that counts.
+        return localStorage.getItem(unlockKey(id)) === '1' || (id !== 'pipe' && Number(localStorage.getItem(bestKey(LEVELS[i - 1].id))) > 0);
+    } catch { return false; }
 }
-export function unlockPipe() {
-    const fresh = !pipeUnlocked();
-    try { localStorage.setItem(UNLOCK_KEY, '1'); } catch { }
+// Opens level `id`. True if it wasn't open already.
+export function unlock(id) {
+    const fresh = !unlocked(id);
+    try { localStorage.setItem(unlockKey(id), '1'); } catch { }
     return fresh;
 }
 
 // Reload into another level, keeping the other query options (stance etc.).
 export function goToLevel(level) {
     const p = new URLSearchParams(location.search);
-    if (level === 'pipe') p.set('level', 'pipe'); else p.delete('level');
+    if (level === 'bigair') p.delete('level'); else p.set('level', level);
     const q = p.toString();
     location.href = location.pathname + (q ? '?' + q : '');
 }
-
-// Best score is kept per level.
-export const BEST_KEY = IS_PIPE ? 'snowboard.best.pipe' : 'snowboard.best';

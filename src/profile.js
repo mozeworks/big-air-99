@@ -2,7 +2,8 @@
 // (meters, s = -z in world space). It's built by integrating a grade curve, so
 // every transition — the kicker ramp, the knuckle, the landing — is a smooth arc.
 
-import { IS_PIPE } from './level.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER } from './level.js';
+import { POWDER_GRADES, POWDER_FEATURES, POWDER_HALF_WIDTH, POWDER_S_MAX } from './powder.js';
 
 // A spot on no course: features this level doesn't have are parked here, so
 // every range check against them just comes up empty.
@@ -56,20 +57,20 @@ const PIPE_GRADES = [
     [350, -0.10],
     [380, -0.04],
 ];
-export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : BIGAIR_GRADES;
+export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : IS_POWDER ? POWDER_GRADES : BIGAIR_GRADES;
 
-export const LIP_S = IS_PIPE ? OFF : 206.5;
-export const KICKER_START_S = IS_PIPE ? OFF : 184;
-export const KNUCKLE_S = IS_PIPE ? OFF : 224;
-export const SWEET_SPOT = IS_PIPE ? [OFF, OFF] : [240, 318];
-export const LIP2_S = IS_PIPE ? OFF : 393;
-export const CLIFF_S = IS_PIPE ? OFF : 556;
+export const LIP_S = IS_BIGAIR ? 206.5 : OFF;
+export const KICKER_START_S = IS_BIGAIR ? 184 : OFF;
+export const KNUCKLE_S = IS_BIGAIR ? 224 : OFF;
+export const SWEET_SPOT = IS_BIGAIR ? [240, 318] : [OFF, OFF];
+export const LIP2_S = IS_BIGAIR ? 393 : OFF;
+export const CLIFF_S = IS_BIGAIR ? 556 : OFF;
 // Left side of the run (x < CLIFF_X): instead of rolling into the chute,
 // a flat ledge carries on until it ends in a rock face.
-export const LEDGE_START_S = IS_PIPE ? OFF : 545;
+export const LEDGE_START_S = IS_BIGAIR ? 545 : OFF;
 export const CLIFF_X = -3;
 // Things worth announcing on the HUD and pointing the photo cam at.
-export const FEATURES = IS_PIPE ? [] : [
+export const FEATURES = IS_PIPE ? [] : IS_POWDER ? POWDER_FEATURES : [
     // Only in the middle of the run (x ± hw), and too small for the photo cam.
     { id: 'minikicker', name: 'MINI KICKER', lip: 58, x: 0, hw: 4.2, photo: false },
     { id: 'kicker', name: 'KICKER', lip: LIP_S },
@@ -80,8 +81,8 @@ export const FEATURES = IS_PIPE ? [] : [
 // A quick little kicker on the drop-in hill, centered on the run: a ramp that
 // curves up to the lip, then a short steep back face. Its sides ease off into
 // the slope so it reads as a built jump, not a wall.
-export const MINI = IS_PIPE ? { s0: OFF, lip: OFF, back: 0, x: 0, hw: 0, edge: 1, rise: 0 }
-    : { s0: 51, lip: 58, back: 2.2, x: 0, hw: 4.2, edge: 1.6, rise: 1.5 };
+export const MINI = IS_BIGAIR ? { s0: 51, lip: 58, back: 2.2, x: 0, hw: 4.2, edge: 1.6, rise: 1.5 }
+    : { s0: OFF, lip: OFF, back: 0, x: 0, hw: 0, edge: 1, rise: 0 };
 export function miniKickerHeight(x, s) {
     if (s <= MINI.s0 || s >= MINI.lip + MINI.back) return 0;
     const side = Math.min(1, Math.max(0, (MINI.hw - Math.abs(x - MINI.x)) / MINI.edge));
@@ -92,7 +93,7 @@ export function miniKickerHeight(x, s) {
 }
 
 // A straight rail on the run-in, right of center. Ollie onto it.
-export const RAIL = { x: 7, s0: IS_PIPE ? OFF : 80, s1: IS_PIPE ? OFF : 108, height: 0.45 };
+export const RAIL = { x: 7, s0: IS_BIGAIR ? 80 : OFF, s1: IS_BIGAIR ? 108 : OFF, height: 0.45 };
 
 // Quarter pipe along the left side of the first hill. The wall starts at
 // x0 and rises to the left: a circular transition of radius R up to maxDeg,
@@ -105,9 +106,9 @@ function wall(w) {
     w.height = w.R * (1 - Math.cos(w.maxDeg * Math.PI / 180)); // how tall
     return w;
 }
-export const QP = wall(IS_PIPE
-    ? { side: -1, s0: OFF, s1: OFF, rampTop: 1, rampBot: 1, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 }
-    : { side: -1, s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 });  // ~4.4 m out to the coping, ~3.7 m tall
+export const QP = wall(IS_BIGAIR
+    ? { side: -1, s0: 24, s1: 126, rampTop: 22, rampBot: 9, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 }
+    : { side: -1, s0: OFF, s1: OFF, rampTop: 1, rampBot: 1, x0: -11, R: 4.5, maxDeg: 80, deck: 3.6, back: 0.75 });  // ~4.4 m out to the coping, ~3.7 m tall
 // The superpipe: two walls facing each other across a 17 m flat bottom,
 // ~6.5 m (22 ft) tall, 84° at the coping, 4 m decks on top.
 const PIPE_WALL = { s0: 48, s1: 300, rampTop: 12, rampBot: 16, R: 7.4, maxDeg: 84, deck: 4, back: 0.75 };
@@ -115,22 +116,24 @@ export const PIPE = { ...PIPE_WALL, flat: 8.5, ...wall({ ...PIPE_WALL }) };
 // Every wall on this level, for the terrain and the wall physics.
 export const WALLS = IS_PIPE
     ? [wall({ ...PIPE_WALL, side: -1, x0: -PIPE.flat }), wall({ ...PIPE_WALL, side: 1, x0: PIPE.flat })]
-    : [QP];
+    : IS_BIGAIR ? [QP] : [];
 // One spot where the wall keeps going up past the deck: a tombstone. The
 // pipe has one twice as tall, on its right-hand wall.
 export const TOMBSTONE = IS_PIPE
     ? { s: 175, halfW: 6, h: 4.4, top: 0.8, wall: 1 }
     : { s: 100, halfW: 5, h: 2.2, top: 0.6, wall: 0 };
 // A rail on the deck, parallel to the coping.
-export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: IS_PIPE ? OFF : 56, s1: IS_PIPE ? OFF : 80, height: 0.45 };
+export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: IS_BIGAIR ? 56 : OFF, s1: IS_BIGAIR ? 80 : OFF, height: 0.45 };
 
 // Out of bounds. Between the groomed run and the rope line you can explore
 // the trees; past the rope (or off either end of the course) is bear country.
 export const S_MIN = -40;
-export const S_MAX = IS_PIPE ? 380 : 695;
-export const BOUNDS = { x: 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
+export const S_MAX = IS_PIPE ? 380 : IS_POWDER ? POWDER_S_MAX : 695;
+export const BOUNDS = { x: IS_POWDER ? 45 : 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
 // The pipe level's groomed width takes in both decks.
-export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : 16;
+export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : IS_POWDER ? POWDER_HALF_WIDTH : 16;
+// Untracked snow: anywhere off the groomed run, and the whole of the powder level.
+export const inDeepSnow = x => IS_POWDER || Math.abs(x) > COURSE_HALF_WIDTH + 1;
 // Cross this on your board and the run's complete.
 // The pipe's finish is just past the bottom of the walls.
 export const FINISH_S = IS_PIPE ? 304 : S_MAX - 40;
@@ -159,7 +162,7 @@ function gradeAt(s) {
         y += gradeAt(s + STEP / 2) * STEP;
     }
     // Put the lip (the pipe's top end) at a round elevation so numbers are readable.
-    const lipY = table[Math.round(((IS_PIPE ? PIPE.s0 : LIP_S) - S_MIN) / STEP)];
+    const lipY = table[Math.round(((IS_PIPE ? PIPE.s0 : IS_POWDER ? 0 : LIP_S) - S_MIN) / STEP)];
     for (let i = 0; i < table.length; i++) table[i] -= lipY;
 })();
 
@@ -182,7 +185,7 @@ export function profileGrade(s) {
 // so it comes out of the landing pointing down the hill, and at sOut the
 // floor carries on as a short kicker that pops you out over the landing.
 // grades: [s, grade] along the floor, eased between points.
-export const TUBE = IS_PIPE ? {
+export const TUBE = !IS_BIGAIR ? {
     x: 9, hw: 1.7, R: 2.1, roof: 3.7,
     s0: OFF, sIn: OFF, sOut: OFF, sLip: OFF,
     grades: [[OFF, 0]],
