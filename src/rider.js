@@ -200,8 +200,8 @@ function baseTexture() {
     // Signature: hand-written in hot pink-red, "Jeremy" stacked over
     // "Moseley" and staggered, the pair turned to 45 degrees.
     g.save();
-    g.translate(at(1.05), H * 0.5 - 34);   // -34: centres the pair across the board
-    g.rotate(-Math.PI / 4);
+    g.translate(at(1.05), H * 0.5 + 34);   // +34: centres the pair across the board
+    g.rotate(Math.PI / 4);
     g.font = '86px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.lineJoin = 'round';
@@ -244,7 +244,7 @@ function goofyBaseTexture(src) {
     const g = c.getContext('2d');
     g.drawImage(from, 0, 0);
     const px = W / (2 * BOARD_HALF_LEN) * ART;
-    for (const [m0, m1] of [[0.1, 0.88], [0.93, 1.155]]) {
+    for (const [m0, m1] of [[0.1, 0.88], [0.9, 1.155]]) {
         const x0 = Math.round(m0 * px), w = Math.round((m1 - m0) * px);
         g.save();
         g.translate(x0 + w, H); g.scale(-1, -1);                 // 180 degrees about the piece's centre
