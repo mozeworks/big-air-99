@@ -386,3 +386,50 @@ function strapDropIn(out, t, time) {
     set3(p.rHand, lerp(end.rHand[0], 0.12, reach), lerp(end.rHand[1], 0.34, reach), lerp(end.rHand[2], zb + 0.07, reach));
     return p;
 }
+
+// Sat in the snow, knees up, hugging the heat of a camp stove; board planted
+// in the snow next to him. eating/up: bar in the back hand, up at his mouth; hug: arm round the dog;
+// asleep: nodded off; shiver; wake: looking up at the morning.
+const PLANTED = new THREE.Quaternion();
+export function campPose(out, time, { eating, up, asleep, shiver, hug, head, wake }) {
+    const p = Object.assign(out || {}, standingPose());
+    const j = Math.sin(time * 41) * 0.012 * shiver, breath = Math.sin(time * 1.8) * 0.015;
+    set3(p.hip, -0.12, 0.17, 0);
+    set3(p.torso, j, 0, -0.3 - asleep * 0.16 + wake * 0.22 + breath);
+    set3(p.head, j * 2, -0.12 * eating, -0.12 - asleep * 0.6 + wake * 0.45);
+    set3(p.knee, 0.35, 1, 0);
+    set3(p.lFoot, 0.5, 0.1, -0.19);
+    set3(p.rFoot, 0.54, 0.1, 0.17);
+    // Hands held out over the stove, rubbing; down on the knees asleep.
+    const rub = Math.sin(time * 9) * 0.035 * (1 - asleep) * (1 - eating);
+    const x = lerp(0.6, 0.4, asleep), y = lerp(0.56, 0.5, asleep);
+    set3(p.lHand, x + rub, y + j, lerp(-0.06, -0.15, asleep));
+    set3(p.rHand, x - rub, y - j, lerp(0.08, 0.15, asleep));
+    if (eating > 0) {
+        const k = eating;
+        p.rHand[0] = lerp(p.rHand[0], lerp(0.42, head.x + 0.23, up), k);
+        p.rHand[1] = lerp(p.rHand[1], lerp(0.56, head.y - 0.2, up), k);
+        p.rHand[2] = lerp(p.rHand[2], lerp(0.2, head.z + 0.1, up), k);
+        // Fist round the bar, thumb side up; it tips in to his mouth to bite.
+        p.rHandAim = k;
+        set3(p.rFingers, 0.1, 0, -1);
+        set3(p.rPalm, -1, 0.1 - 0.5 * up, 0);
+        p.rCurl = 1.35 * k;
+    } else p.rHandAim = p.rCurl = 0;
+    // The other arm goes round the dog: a scratch over dinner, then asleep.
+    const pet = Math.sin(time * 5) * 0.05 * eating * (1 - asleep);
+    p.lHand[0] = lerp(p.lHand[0], 0.1 + pet, hug);
+    p.lHand[1] = lerp(p.lHand[1], 0.31, hug);
+    p.lHand[2] = lerp(p.lHand[2], -0.4, hug);
+    p.lHandAim = hug;
+    set3(p.lFingers, 0.75, -0.15, -0.65);
+    set3(p.lPalm, -0.1, -1, -0.1);
+    p.lCurl = 0.45 * hug;
+    p.torso[0] += -0.13 * asleep;        // slumped over against him
+    set3(p.lElbow, -0.3, -1, -0.5);
+    set3(p.rElbow, -0.3, -1, 0.5);
+    aim(PLANTED, _v.set(-0.12, 1, 0.1), X);
+    placeBoard(p, PLANTED, [0, 0, 0.5], _v2.set(0.15, 0, 1.05));
+    return p;
+}
+const _v2 = new THREE.Vector3();

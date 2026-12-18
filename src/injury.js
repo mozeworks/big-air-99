@@ -150,6 +150,13 @@ export class Body {
         this.save();
     }
 
+    // Dinner and a night's sleep in the snow: knocks a bit off everything.
+    campOut() {
+        this.daysOff += 1;
+        this.injuries = this.injuries.map(i => ({ ...i, dmg: i.dmg - 10 })).filter(i => i.dmg >= 8);
+        this.save();
+    }
+
     rehab() {
         const worst = this.injuries.reduce((n, i) => Math.max(n, i.dmg), 0);
         this.daysOff += Math.max(14, Math.round(worst * 2.5));

@@ -708,6 +708,7 @@ function buildBackdrop(scene) {
         base.add(top);
         scene.add(base);
     }
+    return [mat, cap];
 }
 
 export function buildCourse(scene) {
@@ -722,7 +723,7 @@ export function buildCourse(scene) {
     const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
     if (!IS_PIPE) buildTube(scene);
-    buildBackdrop(scene);
+    const peaks = buildBackdrop(scene);
 
     // Bucket trees by downhill distance for cheap collision checks.
     const buckets = new Map();
@@ -734,6 +735,7 @@ export function buildCourse(scene) {
     return {
         terrain,
         signs,
+        peaks,           // their materials, for the weather
         rails,
         barrels,
         // Is (x, z) among a tree's branches? For placing cameras.

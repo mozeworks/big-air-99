@@ -76,6 +76,11 @@
     #slowmo { position: absolute; bottom: 70px; left: 0; right: 0; text-align: center; font: italic 900 18px Impact, sans-serif; letter-spacing: 6px; opacity: 0; transition: opacity .2s; color: #bfe3ff; }
     #slowmo.show { opacity: 0.9; }
 
+    #whiteout { position: fixed; inset: 0; background: #eef2f7; opacity: 0; pointer-events: none; }
+    #camp { position: absolute; bottom: 90px; left: 0; right: 0; text-align: center; opacity: 0; }
+    #camp.show { opacity: 1; }
+    #camp-clock { font: italic 900 52px/1 Impact, 'Arial Black', sans-serif; letter-spacing: 2px; }
+    #camp-line { font: italic 900 24px/1.5 Impact, 'Arial Black', sans-serif; color: #ffe14a; letter-spacing: 2px; }
     #toast { position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%); background: #000b; padding: 8px 16px; font-size: 14px; opacity: 0; transition: opacity .3s; white-space: nowrap; }
     #toast.show { opacity: 1; }
     #toast.bad { background: #b3121fdd; }
@@ -150,6 +155,7 @@
 </style>
 </head>
 <body>
+<div id="whiteout"></div>
 <div id="hud" class="shadow">
     <div class="tl">
         <div class="speed"><span id="speed">0</span><small>KM/H</small></div>
@@ -174,6 +180,7 @@
     <div id="mirror"><div id="mirror-gap"></div></div>
     <div id="balance"><div id="balance-dot"></div></div>
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
+    <div id="camp"><div id="camp-clock"></div><div id="camp-line"></div></div>
     <div id="toast"></div>
     <div class="help">
         <span><b>A D</b>carve</span><span><b>W S</b>tuck · brake</span><span><b>SPACE</b>ollie</span><span><b>SHIFT</b>boost</span><span><b>H J K L ;</b>grabs</span><span><b>⌫</b>restart</span><span><b>C</b>cam</span><span><b>V</b>pixels</span><span><b>M</b>sound</span>
