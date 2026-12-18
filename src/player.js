@@ -193,6 +193,19 @@ export class Player {
         return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     }
 
+    // Is the snow unbroken for `dist` metres straight ahead: no ledge to
+    // walk off or wall to walk into?
+    clearAhead(dist) {
+        const f = this.forward(this._a), step = 0.1;
+        let y = this.pos.y;
+        for (let d = step; d <= dist; d += step) {
+            const next = groundAt(this.pos.x + f.x * d, this.pos.z + f.z * d, y);
+            if (Math.abs(next - y) > 0.3) return false;
+            y = next;
+        }
+        return true;
+    }
+
     update(dt, input, time) {
         const eff = this.body.effects;
         this.course.barrels.update(dt);
@@ -206,6 +219,8 @@ export class Player {
             if (input.up || input.down || input.left || input.right) {
                 this.state = 'mount'; this.mountT = 0;
                 this.mountKind = this.forceDropIn || DROP_IN_KINDS[Math.floor(Math.random() * DROP_IN_KINDS.length)];
+                // The others move him down the hill: not off a ledge.
+                if (this.mountKind !== 'twirl' && !this.clearAhead(6)) this.mountKind = 'twirl';
             }
         } else if (this.state === 'mount') {
             const was = this.mountT, kind = this.mountKind, d = DROP_INS[kind];
