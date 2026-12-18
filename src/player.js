@@ -822,6 +822,13 @@ export class Player {
         this.bearsBeaten = beaten;
     }
 
+    // Digging in for the night here: off his board, same run.
+    campAt(s, x) {
+        const beaten = this.bearsBeaten;
+        this.reset(s, x);
+        this.bearsBeaten = beaten;
+    }
+
     // Hiking back up after a fall: on his feet, board on his shoulder,
     // trudging uphill (+z) for a few steps before the cut to the top.
     startHike() {

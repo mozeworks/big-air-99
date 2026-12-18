@@ -261,12 +261,13 @@ export class Flurries {
         this.timer = 20 + Math.random() * 40;   // first one comes a little while in
         this.left = 0;
         this.enabled = true;
+        this.gale = 0;               // 0..1: a blizzard's wind behind it
         const geo = new THREE.BufferGeometry();
         this.attr = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
         geo.setAttribute('position', this.attr);
-        this.points = new THREE.Points(geo, new THREE.PointsMaterial({
+        this.points = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
             color: 0xffffff, size: 0.18, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false,
-        }));
+        }), 1, 3.5));
         this.points.frustumCulled = false;
         this.points.visible = false;
         scene.add(this.points);
@@ -277,10 +278,13 @@ export class Flurries {
     // Start one now (also used by the F key and ?flurry).
     start(seconds = 4 + Math.random() * 4) { this.left = seconds; this.target = 1; }
 
+    // Don't let it stop yet (a blizzard is on).
+    keep() { if (this.left < 0.5) this.start(0.5); }
+
     get active() { return this.intensity > 0.01; }
 
     update(dt, camPos) {
-        if (!this.enabled) return;
+        if (!this.enabled && !this.gale) return;
         // Schedule: count down to the next flurry, run it, then pick a new gap.
         if (this.left > 0) {
             this.left -= dt;
@@ -292,8 +296,10 @@ export class Flurries {
 
         this.t += dt;
         const k = this.intensity;
-        const windX = 1.5 + k * 7, windZ = 0.5 + k * 2.5;
-        const { x: bx, y: by, z: bz } = this.box;
+        const windX = 1.5 + k * 7 + this.gale * 20, windZ = 0.5 + k * 2.5 + this.gale * 5;
+        // A blizzard packs the same flakes into a smaller box round the camera.
+        const pack = 1 - 0.62 * this.gale;
+        const bx = this.box.x * pack, by = this.box.y * pack, bz = this.box.z * pack;
         const c = camPos, p = this.pos, out = this.attr.array;
         for (let i = 0; i < this.count; i++) {
             const s = this.seed[i], j = i * 3;
@@ -301,9 +307,10 @@ export class Flurries {
             p[j + 1] -= (1.6 + (s % 1) * 1.6) * dt;
             p[j + 2] += (windZ + Math.cos(this.t * 1.1 + s) * 0.8) * dt;
             const dx = p[j] - c.x, dy = p[j + 1] - (c.y - by * 0.35), dz = p[j + 2] - c.z;
-            if (dx > bx / 2) p[j] -= bx; else if (dx < -bx / 2) p[j] += bx;
-            if (dy < 0) p[j + 1] += by; else if (dy > by) p[j + 1] -= by;
-            if (dz > bz / 2) p[j + 2] -= bz; else if (dz < -bz / 2) p[j + 2] += bz;
+            // Wrap round into the box, however far the camera has jumped.
+            p[j] -= bx * Math.round(dx / bx);
+            p[j + 1] -= by * Math.floor(dy / by);
+            p[j + 2] -= bz * Math.round(dz / bz);
             out[j] = p[j]; out[j + 1] = p[j + 1]; out[j + 2] = p[j + 2];
         }
         this.attr.needsUpdate = true;

@@ -50,7 +50,7 @@ function buildFan(i) {
 // blaze, muzzle, ruff, legs and tail tip, tan eyebrows. The front half hangs
 // off a pivot at the hips so it can rear up onto its back legs.
 const DOG = { black: 0x17171a, white: 0xf3f1ec, tan: 0xc4823a, pink: 0xe8708a };
-function buildDog() {
+export function buildDog() {
     const root = new THREE.Group();
     const HIP = new THREE.Vector3(0, 0.36, -0.18);
     const body = new THREE.Group();

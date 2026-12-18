@@ -68,6 +68,8 @@ export class Sound {
         this.grindPhase = 0;
         // Avalanche: a deep rumble with a roar on top.
         this.rumble = this.loop('lowpass', 120, 0.9);
+        // Blizzard: wind howling, its pitch wandering with the gusts.
+        this.gale = this.loop('bandpass', 420, 2.2);
         this.roar = this.loop('bandpass', 420, 0.5);
     }
 
@@ -411,6 +413,21 @@ export class Sound {
         this.tone(t, 0.12, 0.6, 'sine', 140, 55);
         this.burst(t, 0.07, 0.55, 'bandpass', 900, 1.8);
         this.burst(t + 0.01, 0.2, 0.35, 'lowpass', 2200, 0.8, 500);
+    }
+
+    // A blizzard, 0..1, called every frame while it blows (and with 0 to end it).
+    storm(k) {
+        if (!this.ctx || (!k && !this.storming)) return;
+        this.storming = k > 0;
+        const t = this.ctx.currentTime, gust = 0.6 + 0.25 * Math.sin(t * 1.1) + 0.15 * Math.sin(t * 2.7 + 1);
+        this.set(this.gale, k * 1.1 * gust, 300 + 420 * gust);
+    }
+
+    // A bite of a frozen energy bar.
+    munch() {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (const [d, f] of [[0, 1900], [0.16, 1300], [0.31, 1100], [0.46, 1000]]) this.burst(t + d, 0.07, d ? 0.16 : 0.4, 'bandpass', f, 1.6, f * 0.6);
     }
 
     // Stepping in and ratcheting the straps: a quick run of plastic clicks

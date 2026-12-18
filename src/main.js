@@ -11,6 +11,7 @@ import { Celebration } from './celebrate.js';
 import { Announcer } from './announcer.js';
 import { Herd } from './deer.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
+import { Blizzard, Weather, BLIZZARD_CHANCE } from './blizzard.js';
 import { Sound } from './audio.js';
 import { SpeedLines } from './speedlines.js';
 import { POSES, GRABS, Rider, clonePose, blendPose } from './rider.js';
@@ -39,7 +40,8 @@ addEventListener('resize', () => {
     applyResolution();
 });
 
-scene.add(new THREE.HemisphereLight(0xd6e8ff, 0xf2f4f8, 1.15));
+const hemi = new THREE.HemisphereLight(0xd6e8ff, 0xf2f4f8, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
 sun.position.set(70, 130, -110);
 scene.add(sun);
@@ -290,7 +292,7 @@ function game() {
             player.reset();
             course.barrels.reset();
             herd.reset();
-            avalanche.reset(avalancheOdds);
+            rollWeather();
             blood.clear();
             replay.frames.length = 0;
             replay.crashIndex = -1;
@@ -370,8 +372,25 @@ function game() {
     // A rare one. ?avalanche: one every run. Never by surprise in demos and films.
     const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
     const avalanche = new Avalanche(scene, heightAt);
-    avalanche.reset(avalancheOdds);
-    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
+    // Another: a whiteout, and a night out in it. ?blizzard: one every run.
+    const blizzardOdds = params.has('blizzard') ? 1 : params.has('demo') || params.has('film') || params.has('avalanche') ? 0 : BLIZZARD_CHANCE;
+    const blizzard = new Blizzard(scene, {
+        weather: new Weather(scene, { sky, hemi, sun, peaks: course.peaks }),
+        flurries, sound, groundAt: heightAt, spotFor: campSpot,
+        puff: (at, n) => powder.emit(at, { x: 0, y: 1.2, z: 0 }, n, 1.6, 0.9, 0.6),
+        veil: k => { $('whiteout').style.opacity = k; },
+        caption: (clock, line) => {
+            $('camp').classList.toggle('show', !!clock);
+            if (clock) { $('camp-clock').textContent = clock; $('camp-line').textContent = line; }
+        },
+    });
+    // What this run has in store. Never both.
+    function rollWeather() {
+        blizzard.reset(blizzardOdds);
+        avalanche.reset(blizzard.at !== null ? 0 : avalancheOdds);
+    }
+    rollWeather();
+    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, blizzard, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -487,6 +506,7 @@ function game() {
         document.body.classList.remove('replaying');
         if (rescue.active) rescue.stop();
         celebration.stop();
+        if (blizzard.camping) blizzard.reset(0);
         hike.active = false;
     }
 
@@ -499,7 +519,7 @@ function game() {
         player.reset();
         course.barrels.reset();
         herd.reset();
-        avalanche.reset(avalancheOdds);
+        rollWeather();
         blood.clear();
         replay.frames.length = 0;
         replay.crashIndex = -1;
@@ -889,7 +909,7 @@ function game() {
         }
         const settled = a.settle > 0;
         a.update(dt, p.s);
-        p.noBears = a.active;
+        p.noBears = a.active || blizzard.active;
         const gap = p.s - a.front, near = Math.max(0, Math.min(1, 1 - gap / 80));
         sound.avalanche(a.active ? 0.25 + near * 0.75 : 0);
         if (a.active) {
@@ -913,6 +933,74 @@ function game() {
             deathT += dt;
             if (deathT > 4.2) startReplay(showDeath);
         }
+    }
+
+    // -------------------------------------------------------- blizzard
+    const CAMP_POINTS = 2500;
+    // Somewhere near here to dig in: even ground, clear of trees and rails.
+    function campSpot(p) {
+        const s0 = Math.min(FINISH_S - 45, Math.max(20, p.s)), edge = IS_PIPE ? PIPE.flat - 3 : COURSE_HALF_WIDTH - 3;
+        const x0 = Math.min(edge, Math.max(-edge, p.pos.x));
+        for (let d = 0; d < 90; d += 3) for (const s of d ? [s0 - d, s0 + d] : [s0]) {
+            if (s < 15 || s > FINISH_S - 40) continue;
+            for (const x of [x0, x0 / 2, 0, edge * 0.7, -edge * 0.7, edge, -edge]) if (campable(x, s)) return { s, x };
+        }
+        return { s: s0, x: x0 };
+    }
+    function campable(x, s) {
+        if (course.inBranches(x, -s, 2.5) || inQuarterPipe(x, s)) return false;
+        if (!IS_PIPE && Math.abs(s - (TUBE.sIn + TUBE.sLip) / 2) < (TUBE.sLip - TUBE.sIn) / 2 + 6 && Math.abs(x - TUBE.x) < TUBE.hw + 5) return false;
+        for (const r of course.rails) if (s > -r.a.z - 5 && s < -r.b.z + 5 && Math.abs(x - r.a.x) < 4) return false;
+        // Even: what's across from it on every side averages out to here, no steeper than a run.
+        const y = heightAt(x, -s);
+        for (let i = 0; i < 4; i++) {
+            const a = i * Math.PI / 4, dx = Math.cos(a) * 2.2, dz = Math.sin(a) * 2.2;
+            const h1 = heightAt(x + dx, -s + dz), h2 = heightAt(x - dx, -s - dz);
+            if (Math.abs((h1 + h2) / 2 - y) > 0.15 || Math.abs(h1 - h2) > 2.4) return false;
+        }
+        return true;
+    }
+    function stepBlizzard(dt) {
+        const p = player;
+        const riding = p.state === 'ride' || p.state === 'air' || p.state === 'rail';
+        const clear = riding && !p.bearing && !p.finished && !panelOpen() && !avalanche.active && !inTubePipe(p.pos.x, p.s, p.pos.y);
+        if (blizzard.update(dt, p, clear)) {
+            showTrick({ name: 'WHITEOUT!', points: 0 }, 'rail');
+            toast('Blizzard rolling in. Hang on!', true);
+        }
+        if (blizzard.camping && blizzard.t === 0) {          // just dug in
+            breakCombo();
+            course.barrels.reset();
+            $('trick').classList.remove('pop');
+            $('toast').className = '';
+            $('speed').textContent = 0;
+            $('speed').parentElement.classList.remove('hot');
+            $('air').textContent = $('lip').textContent = '';
+            $('oob').classList.remove('show');
+        }
+    }
+    function stepCamp(real) {
+        const up = blizzard.stepCamp(real);
+        camera.position.copy(blizzard.camPos);
+        cam.look.copy(blizzard.look);
+        camera.lookAt(cam.look);
+        camera.fov = 45;
+        camera.updateProjectionMatrix();
+        sky.position.copy(camera.position);
+        shadow.update(player.pos.x, player.pos.y, player.pos.z, player.normal, 99, 0);
+        if (!up) return;
+        // Morning: rested, fuelled, and still on the same run.
+        body.campOut();
+        updateBodyHud();
+        player.campAt(player.s, player.pos.x);
+        boost = 1;
+        runScore += CAMP_POINTS;
+        replay.frames.length = 0;
+        replay.crashIndex = -1;
+        cam.mode = 'chase';
+        cam.snap = true;
+        showTrick({ name: 'SURVIVED THE NIGHT', points: CAMP_POINTS }, 'rail');
+        toast('Energy bar kicked in: full boost. W to ride');
     }
 
     // The view back up the hill while it's chasing you, in a mirror at the top.
@@ -1225,6 +1313,9 @@ function game() {
             e.stopImmediatePropagation();
             rescue.stop();
             rescue.done?.();
+        } else if (blizzard.camping && skip) {
+            e.stopImmediatePropagation();
+            if (!e.repeat) blizzard.skip();
         } else if (celebration.active && skip) {
             e.stopImmediatePropagation();
             celebration.t = celebration.duration;
@@ -1319,6 +1410,14 @@ function game() {
         }
         herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
         stepAvalanche(dt);
+        stepBlizzard(dt);
+        if (blizzard.camping) {
+            stepCamp(real);
+            spray.update(real); powder.update(real); smoke.update(real);
+            if (toastTimer > 0 && (toastTimer -= real) <= 0) $('toast').className = '';
+            render();
+            return;
+        }
         if (celebration.active || celebration.lingering) {
             stepCelebration(real);
             spray.update(real); powder.update(real); smoke.update(real);
