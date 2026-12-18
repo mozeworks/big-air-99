@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
+export const SKY_LOW = 0xdbe9f7;   // at the horizon and below
 export function buildSky(scene) {
     const geo = new THREE.SphereGeometry(1500, 24, 12);
-    const top = new THREE.Color(0x2f6fc4), mid = new THREE.Color(0x8fbfe8), low = new THREE.Color(0xdbe9f7);
+    const top = new THREE.Color(0x2f6fc4), mid = new THREE.Color(0x8fbfe8), low = new THREE.Color(SKY_LOW);
     const cols = [];
     const c = new THREE.Color();
     const pos = geo.attributes.position;

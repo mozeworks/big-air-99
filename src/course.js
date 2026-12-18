@@ -8,6 +8,7 @@ import {
 } from './profile.js';
 import { IS_PIPE } from './level.js';
 import { AD_ASPECT, drawAd } from './billboard.js';
+import { SKY_LOW } from './fx.js';
 
 const W = COURSE_HALF_WIDTH;
 const X_EXTENT = 70;
@@ -716,30 +717,43 @@ function buildTube(scene) {
     }
 }
 
-function buildBackdrop(scene) {
-    // Distant peaks, ring-placed. Not fogged so they read through the haze.
+function buildBackdrop(sky) {
+    // Distant peaks in a ring around the camera. They hang on the sky, which
+    // travels with it: the run drops far enough that peaks left in place end up
+    // floating overhead. Not fogged, so they read through the haze.
     const mat = new THREE.MeshLambertMaterial({ color: 0x8fa3c4, flatShading: true, fog: false });
     const cap = new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true, fog: false });
+    // Their feet fade into the bottom of the sky, so no edge shows below them.
+    const haze = { value: new THREE.Color(SKY_LOW) }, tint = { value: sky.material.color };   // tint: the weather's
+    for (const m of [mat, cap]) m.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, { haze, tint });
+        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float vUp;\nvoid main() {')
+            .replace('#include <project_vertex>', '#include <project_vertex>\nvUp = (modelMatrix * vec4(transformed, 1.0)).y - cameraPosition.y;');
+        sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform vec3 haze, tint;\nvarying float vUp;\nvoid main() {')
+            .replace('#include <opaque_fragment>', 'outgoingLight = mix(haze * tint, outgoingLight, smoothstep(-100.0, 25.0, vUp));\n#include <opaque_fragment>');
+    };
     let seed = 3;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const SNOW = 0.36;   // how much of each peak, from the top, is snow
     for (let i = 0; i < 26; i++) {
         const a = (i / 26) * Math.PI * 2 + rand() * 0.2;
         const dist = 620 + rand() * 260;
         const h = 140 + rand() * 220;
         const r = 120 + rand() * 120;
-        const cx = Math.sin(a) * dist, cz = -400 + Math.cos(a) * dist;
-        const base = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5 + Math.floor(rand() * 3)), mat);
+        const cx = Math.sin(a) * dist, cz = Math.cos(a) * dist;
+        const sides = 5 + Math.floor(rand() * 3), capH = h * SNOW, rockH = h - capH;
+        // The rock stops where the snow starts. Overlapping them, this far off,
+        // speckles: the two surfaces land on the same depth.
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(r * SNOW, r, rockH, sides).translate(0, -capH / 2, 0), mat);
         base.position.set(cx, -160 + h / 2, cz);
         base.rotation.y = rand() * 6;
-        const top = new THREE.Mesh(new THREE.ConeGeometry(r * 0.36, h * 0.36, base.geometry.parameters.radialSegments), cap);
-        top.position.set(0, h * 0.32 + 0.5, 0);
-        base.add(top);
-        scene.add(base);
+        base.add(new THREE.Mesh(new THREE.ConeGeometry(r * SNOW, capH, sides, 1, true).translate(0, rockH / 2, 0), cap));
+        sky.add(base);
     }
     return [mat, cap];
 }
 
-export function buildCourse(scene) {
+export function buildCourse(scene, sky) {
     const terrain = buildTerrainMesh();
     scene.add(terrain);
     const trees = buildTrees(scene);
@@ -752,7 +766,7 @@ export function buildCourse(scene) {
     const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
     if (!IS_PIPE) buildTube(scene);
-    const peaks = buildBackdrop(scene);
+    const peaks = buildBackdrop(sky);
 
     // Bucket trees by downhill distance for cheap collision checks.
     const buckets = new Map();

@@ -87,7 +87,7 @@ function poseViewer(name) {
 
 // ------------------------------------------------------------ game
 function game() {
-    const course = buildCourse(scene);
+    const course = buildCourse(scene, sky);
     // Tracks in the snow (see snowtrails.js). They last the whole session.
     const trails = new SnowTrails(renderer);
     const speedLines = new SpeedLines(renderer.domElement);
