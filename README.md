@@ -28,10 +28,9 @@ browser caching, so edits show up on a normal reload.)
 ## The course
 
 Rail (right side of the run-in) → big table-top kicker → step-down
-(**max 60 km/h**) → choose your line: **cliff** ledge on the left (**max 30
-km/h**, ~9 m rock face) or the **chute** on the right. Signs and the HUD tell
-you what's next and how fast you can hit it; your speed flashes red when
-you're too hot.
+→ choose your line: **cliff** ledge on the left (~9 m
+rock face) or the **chute** on the right. Signs and the HUD tell
+you what's next.
 Make it under the checkered FINISH arch in one piece and your fans run out to
 celebrate.
 
@@ -61,6 +60,7 @@ Every so often (30-90 s apart) a snow flurry blows through for 4-8 seconds. `/?f
 | W | Drop in / tuck | Frontflip | |
 | S | Brake | Backflip | |
 | Space | Hold to load, release to ollie | | Release to pop off |
+| B | Hold to butter: slide sideways on the nose (with S, the tail). A / D spins on it, Space pops out of it, let go to ride off. About 5 s before it slips out | | |
 | H / J / K / L | | Method / indy / tail grab / shifty (no hands). Hold to tweak, switch keys to combo — **let go before you land** | |
 | Backspace | Restart | | |
 | C / V / M / F | Photo cam / retro pixels / mute / call a snow flurry | | |

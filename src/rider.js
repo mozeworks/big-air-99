@@ -598,6 +598,24 @@ export const POSES = {
         lHand: [0.1, 1.15, -0.85], rHand: [0.1, 1.15, 0.85],
         knee: [1, 0.35, 0],
     },
+    // Butter (hold B): weight over the nose, tail up off the snow. First the
+    // press, board still pointing down the hill...
+    nosePress: {
+        hip: [-0.11, 0.893, -0.354], torso: [-0.02, 0.3, -0.2], head: [0, 0.95, 0.08],
+        board: [0, 0.226, 0.138], boardRot: [-0.34, 0, 0],
+        lHand: [0.3, 0.95, -1], rHand: [0.05, 1.45, 0.35],
+        lElbow: [-0.6, -0.7, -0.7], rElbow: [-0.6, -0.7, 0.7],
+        knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [-0.2, 0],
+    },
+    // ...then held: the board swung out sideways with the tail in front of
+    // him, shoulders staying back against it, arms out for balance.
+    noseButter: {
+        hip: [-0.12, 0.92, -0.22], torso: [0.02, 0.05, -0.16], twist: -0.5, head: [0, 1.5, 0.05],
+        board: [0.439, 0.225, -0.235], boardRot: [-0.615, 1.014, 0.67],
+        lHand: [-0.1, 1, -1.1], rHand: [-0.55, 1.6, 0.4],
+        lElbow: [-0.6, -0.7, -0.7], rElbow: [-0.6, -0.7, 0.7],
+        knee: [1, 0.35, 0], kneeBoard: 1, kneeSplay: [-0.1, 0],
+    },
     crash: {
         hip: [0, 0.45, 0], torso: [0, 0, 0.9], head: [0, 0, 0.6],
         board: [0, 0, 0], boardRot: [0, 0, 0],
@@ -638,6 +656,19 @@ export const GRABS = {
 export function clonePose(p) {
     const o = {};
     for (const k in p) o[k] = Array.isArray(p[k]) ? p[k].slice() : p[k];
+    return o;
+}
+
+// The same pose end for end: what the nose did the tail does, left and right
+// swapped. Turns a nose butter into a tail butter.
+export function flipEnds(p) {
+    const o = clonePose(p);
+    for (const k of ['Hand', 'Elbow', 'Foot', 'Grab', 'HandAim', 'Fingers', 'Palm', 'Curl']) [o['l' + k], o['r' + k]] = [o['r' + k], o['l' + k]];
+    [o.grabPt, o.rGrabPt] = [o.rGrabPt, o.grabPt];
+    o.kneeSplay.reverse();
+    for (const k of ['hip', 'board', 'lHand', 'rHand', 'lElbow', 'rElbow', 'lFoot', 'rFoot', 'knee', 'grabPt', 'rGrabPt', 'lFingers', 'rFingers', 'lPalm', 'rPalm']) o[k][2] *= -1;
+    for (const k of ['torso', 'head', 'boardRot']) { o[k][0] *= -1; o[k][1] *= -1; }
+    o.twist *= -1;
     return o;
 }
 
