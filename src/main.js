@@ -186,6 +186,20 @@ function game() {
             if (hurt) flashInjury(hurt.injuries);
             updateBodyHud();
         },
+        onButterStart(p) {
+            sound.swish(0.35);
+        },
+        onButter(p, trick) {
+            sound.trick(trick.points);
+            showTrick(score(trick), 'rail');
+        },
+        // Held it too long and the end slid out from under him.
+        onButterSlip(p) {
+            spray.emit(p.butterAt || p.pos, { x: p.vel.x * 0.4, y: 1.6, z: p.vel.z * 0.4 }, 40, 2.6, 2);
+            cam.shake = Math.max(cam.shake, 0.3);
+            breakCombo();
+            showTrick({ name: 'Too Much Butter', points: 0 }, 'sketchy');
+        },
         onRailStart() {
             sound.railOn();
         },
@@ -405,12 +419,13 @@ function game() {
     }
 
     // -------------------------------------------------------- input
-    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, shifty: false, stalefish: false, boostKey: false, boost: false };
+    const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, shifty: false, stalefish: false, butter: false, boostKey: false, boost: false };
     const KEYS = {
         ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
         ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
         // Left hand steers (WASD, arrows also work), right hand grabs.
         Space: 'jump', KeyH: 'method', KeyJ: 'indy', KeyK: 'tail', KeyL: 'shifty', Semicolon: 'stalefish',
+        KeyB: 'butter',
         ShiftLeft: 'boostKey', ShiftRight: 'boostKey',
     };
     // Cmd+C, Ctrl+S and friends belong to the browser, not the game.
@@ -1369,10 +1384,12 @@ function game() {
             const f = p.forward(_f);
             const along = sp > 0.5 ? Math.abs(f.x * v.x + f.z * v.z) / sp : 1;
             const skid = Math.sqrt(Math.max(0, 1 - along * along));
-            const w = 0.34 + skid * 1.3;
+            const b = p.butter?.held ? p.butter.k : 0;   // up on one end: a smear from just that
+            const w = 0.34 + skid * 1.3 + b * 0.12;
+            const at = b > 0.3 ? p.butterAt : p.pos;
             const powder = Math.abs(p.pos.x) > COURSE_HALF_WIDTH + 1;
             const depth = Math.min(1, (powder ? 0.8 : 0.55) + skid * 0.3 + Math.abs(p.lean || 0) * 0.5);
-            trails.board(p.pos.x, -p.pos.z, w, depth, sp > 0.3);
+            trails.board(at.x, -at.z, w, depth, sp > 0.3);
         } else if (p.state === 'crashed' && p.pos.y - p.groundY < 0.6) {
             trails.board(p.pos.x, -p.pos.z, 0.7, 0.8, true);
         } else {
@@ -1447,7 +1464,7 @@ function game() {
             if (player.state === 'ready' && (input.up || input.down || input.left || input.right)) $('title').classList.remove('show');
             player.update(dt, input, time);
             // The chain only times out while you're riding along on the snow.
-            if (combo.count && player.state === 'ride' && (combo.timer -= dt) <= 0) breakCombo();
+            if (combo.count && player.state === 'ride' && !player.butter?.held && (combo.timer -= dt) <= 0) breakCombo();
             if (player.state !== 'ready') record(time);
         } else {
             if (player.state === 'crashed') player.stepGear(dt);
@@ -1459,7 +1476,12 @@ function game() {
         }
 
         // Spray off the board edge while carving or braking.
-        if (player.state === 'ride' && player.speed > 6) {
+        if (player.butter?.held && player.butter.k > 0.5) {
+            if (Math.random() < 0.5) {
+                const v = player.vel, off = Math.abs(player.pos.x) > COURSE_HALF_WIDTH + 1;
+                (off ? powder : spray).emit(player.butterAt, { x: v.x * 0.35, y: 0.9, z: v.z * 0.35 }, 1, 1.2, off ? 0.9 : 1, off ? 0.6 : undefined);
+            }
+        } else if (player.state === 'ride' && player.speed > 6 && !player.butter?.held) {
             const carve = Math.abs((input.left ? 1 : 0) - (input.right ? 1 : 0)) + (input.down ? 1.5 : 0);
             if (carve > 0 && Math.random() < 0.9) {
                 const v = player.vel;
@@ -1501,14 +1523,17 @@ function game() {
 
         const gy = player.groundY;
         const n = normalAt(player.pos.x, player.pos.z, tmp2);
-        shadow.update(player.pos.x, gy, player.pos.z, n, player.rider.root.visible ? Math.max(0, player.pos.y - gy) : 99, player.yaw);
+        const under = player.butter || player.state === 'air' ? player.rider.root.position : player.pos;   // spinning on an end he's off to one side
+        shadow.update(under.x, gy, under.z, n, player.rider.root.visible ? Math.max(0, player.pos.y - gy) : 99, player.yaw + (player.butter?.spin ?? 0));
 
         updateCamera(real, time);
 
         // HUD
         $('speed').textContent = Math.round(player.speed * 3.6);
         const air = player.state === 'air' ? player.heightAboveGround : 0;
-        $('air').textContent = air > 1 ? `${air.toFixed(1)} m` : '';
+        // Up on a butter it counts the turns instead.
+        const bt = player.butter?.held && player.butter.t > 0.3 ? player.butterTrick(player.butter.spin) : null;
+        $('air').textContent = bt ? bt.name.toUpperCase() : air > 1 ? `${air.toFixed(1)} m` : '';
         $('score').textContent = runScore.toLocaleString();
         $('best').textContent = best.toLocaleString();
         $('boost-bar').style.width = `${boost * 100}%`;

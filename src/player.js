@@ -4,7 +4,7 @@ import { qpHeight } from './profile.js';
 import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, wallAt, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
-import { POSES, GRABS, clonePose, blendPose, Rider } from './rider.js';
+import { POSES, GRABS, clonePose, blendPose, flipEnds, Rider, BOARD_HALF_LEN } from './rider.js';
 import { Ragdoll } from './ragdoll.js';
 import { readyPose, mountPose, fightPose, hikePose, mountSpin, DROP_INS, DROP_IN_KINDS, dropInTurn, dropInSpeed } from './offboard.js';
 
@@ -50,6 +50,17 @@ const BEAR_GRACE = 2, BEAR_RATE = 0.12;
 // one you've already beaten this run). Roughly: 6 presses a second wins.
 const MASH_START = 0.35, MASH_GAIN = 0.09, MASH_DRAIN = 0.35, MASH_HARDER = 0.06, MASH_HARDER_MAX = 0.18;
 const ease01 = k => k * k * (3 - 2 * k);
+// Butter: hold B to press the nose (with S, the tail) and slide down the hill
+// on it with the board swung out sideways; A / D spins on it, letting go drops
+// the other end, Space pops out of it. It scrubs a little speed, gets wobbly
+// after BUTTER_WOBBLE seconds and slips out from under him at BUTTER_MAX: a
+// stumble that costs the trick and the combo, never a crash.
+const BUTTER_SPIN = Math.PI * 2 * 0.6, BUTTER_MU = 0.09, BUTTER_WOBBLE = 3, BUTTER_MAX = 5;
+const BUTTER_IN = 0.55, BUTTER_OUT = 0.35, BUTTER_MIN_SPEED = 3;
+const BUTTER_POSES = { nose: [POSES.nosePress, POSES.noseButter], tail: [flipEnds(POSES.nosePress), flipEnds(POSES.noseButter)] };
+// Points on the base that can touch the snow first, and where each end rests.
+const PRESS_Z = BOARD_HALF_LEN * 0.77;
+const BASE_PTS = [-1, 1].flatMap(e => [[0.155, 0, e * PRESS_Z], [-0.155, 0, e * PRESS_Z], [0, 0.03, e * BOARD_HALF_LEN * 0.92]]);
 const SWING_HIT = 0.08;   // seconds from a Space press to the board connecting
 const MASH_GRACE = 0.6, MASH_LIMIT = 5, BEAR_POINTS = 1000;
 const NO_INPUT = { left: false, right: false, up: false, down: false, jump: false };
@@ -160,6 +171,9 @@ export class Player {
         this.railCooldown = 0;
         this.qpAir = null;
         this.layout = 0;
+        this.butter = null;
+        this.butterLock = false;
+        (this.endOff ||= new THREE.Vector3()).set(0, 0, 0);
         this.bearing = false;
         this.grapple = null;
         this.mashLock = 0;
@@ -269,6 +283,7 @@ export class Player {
             if (this.state !== 'crashed') this.checkTrees();
             if (this.state !== 'crashed') this.checkBounds(dt);
             if (this.state === 'ride' && this.s > FINISH_S && !this.finished && !this.bearing) {
+                this.dropButter();   // counts before the run is added up
                 this.finished = true;
                 this.events.onFinish?.();
             }
@@ -291,12 +306,14 @@ export class Player {
         // Steering. Sketchy landings cost you control for a beat.
         const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         const control = (this.wobble > 0 ? 0.4 : 1) * eff.turn;
-        this.yaw += steer * TURN_RATE * control * h;
+        const butter = this.stepButter(h, input, steer, eff);   // up on an end: A / D spin instead of carving
+        if (!butter) this.yaw += steer * TURN_RATE * control * h;
 
         // Ollie: hold to load, release to pop.
         if (input.jump) this.charge = Math.min(1, this.charge + h / 0.45);
         else if (this.charge > 0) {
-            const pop = (POP_MIN + POP_RANGE * this.charge) * eff.pop;
+            // A pressed board is already loaded: a bit more snap out of a butter.
+            const pop = (POP_MIN + POP_RANGE * this.charge + (butter ? 0.5 : 0)) * eff.pop;
             this.popPower = this.charge;
             v.addScaledVector(n, pop);
             this.charge = 0;
@@ -308,8 +325,8 @@ export class Player {
         v.addScaledVector(UP, -G * h);
         v.addScaledVector(n, -v.dot(n));
         const speed = v.length();
-        const mu = input.down ? MU_BRAKE : MU;
-        const drag = input.down ? DRAG_BRAKE : input.up ? DRAG_TUCK : DRAG;
+        const mu = butter ? BUTTER_MU : input.down ? MU_BRAKE : MU;
+        const drag = butter ? DRAG : input.down ? DRAG_BRAKE : input.up ? DRAG_TUCK : DRAG;
         if (speed > 1e-3) {
             const decel = (mu * G * n.y + drag * speed * speed) * h;
             v.multiplyScalar(Math.max(0, speed - decel) / speed);
@@ -328,7 +345,9 @@ export class Player {
         // as drawn, laid onto the snow (on a vertical wall too).
         const f = this.forward(this._a).applyQuaternion(this._q3.setFromUnitVectors(UP, n));
         const sp = v.length();
-        if (sp > 0.3) {
+        // On one end there's no edge to grip: he slides, and faces the slide.
+        if (butter) this.yaw += wrapAngle(Math.atan2(-v.x, -v.z) - this.yaw) * Math.min(1, GRIP * h);
+        else if (sp > 0.3) {
             const dir = this._b.copy(v).divideScalar(sp);
             const sgn = dir.dot(f) >= 0 ? 1 : -1;
             const slip = Math.sqrt(Math.max(0, 1 - dir.dot(f) ** 2));
@@ -367,6 +386,66 @@ export class Player {
         // Keep the rider on the mountain.
         if (Math.abs(this.pos.x) > 60) { this.pos.x = Math.sign(this.pos.x) * 60; v.x *= -0.3; }
         this.tubeWalls();
+    }
+
+    // ------------------------------------------------------------ butter
+
+    // Runs while riding. `yaw` stays the way he's sliding; butter.spin is how
+    // far he has turned on top of that. Returns true while he's up on an end.
+    stepButter(h, input, steer, eff) {
+        let b = this.butter;
+        const n = this.normal, onWall = this.inQP && Math.hypot(n.x, 0) > 0.3;
+        if (!input.butter) this.butterLock = false;
+        const can = input.butter && !this.butterLock && !onWall && !this.finished;
+        if (!b) {
+            if (!can || this.wobble > 0 || this.speed < BUTTER_MIN_SPEED) return false;
+            // `end`: -1 the end in front, 1 the one behind (S). Riding fakie
+            // the end in front is the tail, and it works just the same.
+            b = this.butter = { held: true, t: 0, k: 0, spin: 0, spinVel: 0, end: input.down ? 1 : -1, lean: 0, goal: 0, paid: false };
+            b.lean = b.end;
+            this.events.onButterStart?.(this);
+        }
+        if (b.held) {
+            b.t += h;
+            b.k = Math.min(1, b.k + h / BUTTER_IN);
+            if (input.down) b.end = 1; else if (input.up) b.end = -1;
+            b.lean += (b.end - b.lean) * Math.min(1, 7 * h);
+            b.spinVel += (steer * BUTTER_SPIN * eff.turn - b.spinVel) * Math.min(1, (steer ? 5 : 3.5) * h);
+            b.spin += b.spinVel * h;
+            if (b.t > BUTTER_MAX) {
+                this.dropButter(true);
+                this.butterLock = true;      // let go of B before the next one
+                this.wobble = 1;
+                this.events.onButterSlip?.(this);
+            } else if (!can || this.speed < BUTTER_MIN_SPEED * 0.5) this.dropButter();
+            return b.held;
+        }
+        // Let go: the other end drops as he comes round to the nearest way of
+        // riding off, forwards or fakie.
+        b.k = Math.max(0, b.k - h / BUTTER_OUT);
+        b.spin += (b.goal - b.spin) * (1 - Math.exp(-10 * h));
+        if (b.k === 0 && Math.abs(b.goal - b.spin) < 0.03) {
+            if (Math.round(b.goal / Math.PI) % 2) this.switchStance = !this.switchStance;
+            this.butter = null;
+        }
+        return false;
+    }
+
+    // What the butter's called and worth, having turned through `spin`.
+    butterTrick(spin) {
+        const b = this.butter, deg = Math.round(Math.abs(spin) / Math.PI) * 180;
+        const name = (b.end < 0 ? 'Nose' : 'Tail') + ' Butter';
+        return { base: name, name: deg ? `${name} ${deg}` : name, points: Math.round((80 + Math.min(b.t, BUTTER_MAX) * 130 + deg * 2) / 10) * 10 };
+    }
+
+    // Stop pressing. Pays out for it, unless it slipped out or was just a dab.
+    dropButter(slipped = false) {
+        const b = this.butter;
+        if (!b?.held) return;
+        b.held = false;
+        b.goal = Math.round((b.spin + b.spinVel * 0.12) / Math.PI) * Math.PI;
+        b.spinVel = 0;
+        if (!slipped && b.t > 0.5) this.events.onButter?.(this, this.butterTrick(b.goal));
     }
 
     // In the trench or the pipe, the walls keep you in: bump off them.
@@ -408,6 +487,21 @@ export class Player {
         this.sinceGrab = 9;
         // The big jumps hang (not the mini kicker, the quarter pipe or the tube).
         this.bigAir = !qp && !!feature && ['kicker', 'stepdown', 'cliff'].includes(feature.id);
+        // Out of a butter: the turn he had going carries on in the air, and
+        // the butter counts toward whatever he does up there.
+        const b = this.butter;
+        if (b) {
+            this.yaw = wrapAngle(this.yaw + b.spin);
+            this.takeoff.fromButter = true;
+            this.endOff.copy(this.rider.root.position).sub(this.pos);   // he's off to one side of the end he spun on: drift back
+            if (this.endOff.length() > 1.5) this.endOff.set(0, 0, 0);
+            if (b.held) {
+                this.spin = b.spin;
+                this.spinVel = b.spinVel;
+                if (b.t > 0.3) this.takeoff.butter = this.butterTrick(0);
+            }
+            this.butter = null;
+        }
         this.qpAir = qp ? this.qpLipSnap() : null;
         if (popped) this.pos.y += 0.02;
         this.events.onTakeoff?.(this);
@@ -466,6 +560,18 @@ export class Player {
                 let d = wrapAngle(along - this.yaw);
                 if (Math.abs(d) > Math.PI / 2) d = wrapAngle(d + Math.PI);   // ride out fakie if that's closer
                 this.yaw += d * Math.min(1, 4 * h);
+            }
+        }
+        // Popped out of a butter part way round: with nothing held he finishes
+        // the turn to the nearest half, so it lands forwards or fakie.
+        if (this.takeoff?.fromButter && !this.qpAir && !steer && Math.abs(this.spinVel) < 3) {
+            const hv = Math.hypot(v.x, v.z);
+            if (hv > 1) {
+                let d = wrapAngle(Math.atan2(-v.x, -v.z) - this.yaw);
+                if (Math.abs(d) > Math.PI / 2) d = wrapAngle(d + Math.PI);
+                d *= Math.min(1, 7 * h);
+                this.yaw += d;
+                this.spin += d;
             }
         }
         const qa = this.qpAir;
@@ -599,9 +705,10 @@ export class Player {
         const grabs = this.grab.done;
         const spinDeg = Math.round(Math.abs(this.spin) / DEG / step) * step;
         const flips = Math.round(Math.abs(this.flip) / (Math.PI * 2));
-        if (this.airTime < 0.45 && !grabs.length && spinDeg < 180 && !flips) return null;
+        const butter = this.takeoff?.butter;
+        if (this.airTime < 0.45 && !grabs.length && spinDeg < 180 && !flips && !butter) return null;
 
-        let pts = this.airTime * 140 + this.maxHeight * 35;
+        let pts = this.airTime * 140 + this.maxHeight * 35 + (butter?.points ?? 0);
         const parts = [];
         if (flips) {
             const back = this.flip > 0;
@@ -623,8 +730,9 @@ export class Player {
             for (const g of grabs) pts += 400 + Math.min(g.hold, 2.5) * 450 + g.tweak * 900;
             if (new Set(grabs.map(g => g.type)).size > 1) pts *= 1.25;
         } else if (!parts.length) {
-            parts.push(this.takeoff?.qp ? 'Air to Fakie' : this.maxHeight > 6 ? 'Big Air' : 'Straight Air');
+            parts.push(butter ? 'Pop' : this.takeoff?.qp ? 'Air to Fakie' : this.maxHeight > 6 ? 'Big Air' : 'Straight Air');
         }
+        if (butter) parts.unshift(butter.base);
         const mult = quality === 'clean' ? 1.5 : quality === 'sketchy' ? 0.6 : 0.8;
         return { name: parts.join(' '), points: Math.round(pts * mult / 10) * 10, mult };
     }
@@ -707,7 +815,7 @@ export class Player {
     railTrick(flipOff) {
         const flips = Math.round(Math.abs(this.flip) / (Math.PI * 2));
         const spun = Math.round(Math.abs(this.spin) / DEG / 90) * 90 >= 180;
-        if (!flips && !spun && !this.grab.done.length) return null;
+        if (!flips && !spun && !this.grab.done.length && !this.takeoff?.butter) return null;
         return this.scoreTrick(flipOff > 35 * DEG ? 'sketchy' : 'clean', 90);
     }
 
@@ -909,6 +1017,7 @@ export class Player {
         // swingT: time into the current swing with the board (it lands at SWING_HIT).
         this.grapple = { meter: MASH_START, t: 0, hit: 0, dir: dir.normalize(), out: null, swingT: 9, swings: 0, queued: false };
         this.charge = this.layout = this.lean = 0;
+        this.butter = null;
         this.flip = this.flipVel = this.spin = this.spinVel = 0;
         this.qpAir = null;
         this.events.onGrapple?.(this);
@@ -1018,6 +1127,7 @@ export class Player {
         this.flip = this.flipVel = this.spin = this.spinVel = 0;
         this.layout = 0;
         this.charge = 0;
+        this.butter = null;
         this.qpAir = null;
         this.offTrail = false;
         this.offTrailT = 0;
@@ -1066,6 +1176,7 @@ export class Player {
         const rp = this.rider.pose;
         rp.free = 0; rp.lGrab = rp.rGrab = 0;
         this.state = 'crashed';
+        if (this.butter) { this.yaw += this.butter.spin; this.butter = null; }
         this.crashT = 0;
         this.crashReported = false;
         this.crashType = type;
@@ -1179,21 +1290,58 @@ export class Player {
         return out;
     }
 
+    // Blend `out` (riding) into the butter: first the press, then the swing
+    // round. A change of end goes over through flat.
+    butterPose(out, b) {
+        const nose = (b.lean < 0) !== this.switchStance;
+        const [press, full] = BUTTER_POSES[nose ? 'nose' : 'tail'];
+        const w = Math.min(1, Math.abs(b.lean));
+        const sm = x => ease01(Math.min(1, Math.max(0, x)));
+        blendPose(out, out, press, sm(b.k / 0.5) * w);
+        blendPose(out, out, full, sm((b.k - 0.3) / 0.7) * w);
+        out.hip[1] -= 0.07 * this.charge * b.k;   // sinking in to pop out of it
+    }
+
+    // Keep the pressed end on the snow, and in one place as he turns on it.
+    // Sets butterAt, the spot it's touching.
+    setOnEnd(root, rider, b, flip) {
+        const p = rider.pose, m = this._endM || (this._endM = new THREE.Matrix4()), e = this._endE || (this._endE = new THREE.Euler());
+        const v = this._c, q = this._q3;
+        m.makeRotationFromEuler(e.set(p.boardRot[0], p.boardRot[1], p.boardRot[2])).setPosition(p.board[0], p.board[1], p.board[2]);
+        let low = 9;
+        for (const pt of BASE_PTS) low = Math.min(low, v.set(pt[0], pt[1], pt[2]).applyMatrix4(m).y);
+        // Across from the tail's resting spot to the nose's as he leans over.
+        const z = PRESS_Z * Math.max(-1, Math.min(1, b.lean)) * (this.switchStance ? -1 : 1);
+        v.set(0, 0, z).applyMatrix4(m);
+        if (rider.goofy) v.x *= -1;
+        v.y = 0;
+        const at = this.butterAt || (this.butterAt = new THREE.Vector3());
+        // Where it would be unturned, less where it is turned.
+        q.setFromUnitVectors(UP, this.normal);
+        at.copy(v).applyAxisAngle(UP, this.yaw + flip).applyQuaternion(q);
+        v.applyAxisAngle(UP, this.yaw + flip + b.spin).applyQuaternion(q);
+        const w = ease01(Math.min(1, b.k * 1.5));
+        root.position.addScaledVector(at, w).addScaledVector(v, -w).addScaledVector(this.normal, -low * Math.min(1, b.k * 4));
+        at.lerp(v, 1 - w).add(this.pos);
+    }
+
     syncVisual(dt, input, time = 0, eff = this.body.effects) {
         const rider = this.rider;
         const root = rider.root;
         const target = this._target;
         // What the rider's secondary motion needs to know this frame.
         const m = rider.motion;
-        m.ground = this.state === 'ride' ? 1 : 0;
-        m.spinVel = this.state === 'air' ? this.spinVel : 0;
+        // (Not carving up on a butter, however the slope tilts under him.)
+        const bt = this.state === 'ride' ? this.butter : null;
+        m.ground = this.state === 'ride' ? 1 - (bt?.k ?? 0) : 0;
+        m.spinVel = this.state === 'air' ? this.spinVel : bt?.spinVel ?? 0;
         m.charge = this.charge || 0;
-        m.steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        m.steer = bt ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
         m.fakie = this.switchStance;
         // Head looks down the hill, the way he's travelling, riding and in
         // plain airs (not while grabbing, flipping or spinning).
         const hvel = Math.hypot(this.vel.x, this.vel.z);
-        const looking = (this.state === 'ride' || (this.state === 'air' && !this.grab.held && Math.abs(this.flipVel) < 1.5 && Math.abs(this.spinVel) < 1.5)) && hvel > 1;
+        const looking = ((this.state === 'ride' && Math.abs(bt?.spinVel ?? 0) < 1.5) || (this.state === 'air' && !this.grab.held && Math.abs(this.flipVel) < 1.5 && Math.abs(this.spinVel) < 1.5)) && hvel > 1;
         m.look = (m.look || new THREE.Vector3()).set(this.vel.x, 0, this.vel.z).normalize();
         m.lookW = looking ? 1 : 0;
 
@@ -1290,7 +1438,7 @@ export class Player {
                 .multiply(this._q2.setFromAxisAngle(X_AXIS, pitch))
                 .multiply(this._q2.setFromAxisAngle(UP, flip))
                 .multiply(this._q2.setFromAxisAngle(Z_AXIS, this.layout * (rider.goofy ? -1 : 1)));
-            root.position.copy(this.pos);
+            root.position.copy(this.pos).add(this.endOff.multiplyScalar(Math.exp(-6 * dt)));
 
             if (g.held) {
                 const [from, to] = GRABS[g.type];
@@ -1306,16 +1454,18 @@ export class Player {
                 const coming = this.vel.y < 0 ? this.heightAboveGround / Math.max(1, -this.vel.y) : 9;   // ~seconds to the snow
                 const rate = coming < 0.45 ? 16 : (this.sinceGrab ?? 9) < 0.5 ? 8 : 10;
                 const air = POSES[this.switchStance ? 'airFakie' : 'air'];
-                if (this.popped && !qa && t < 1.5) rider.blendTo(this.olliePose(target, air, t, coming), t < 0.35 ? 30 : Math.max(rate, 14), dt);
+                if (this.popped && !qa && t < 1.5 && !this.takeoff?.fromButter) rider.blendTo(this.olliePose(target, air, t, coming), t < 0.35 ? 30 : Math.max(rate, 14), dt);
                 else rider.blendTo(air, rate, dt);
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
             const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-            const leanTarget = this.state === 'ride' ? steer * Math.min(1, this.speed / 10) * 0.5 : 0;
+            const leanTarget = this.state === 'ride' && !bt?.held ? steer * Math.min(1, this.speed / 10) * 0.5 : 0;
             this.lean += (leanTarget - this.lean) * Math.min(1, 6 * dt);
-            const wob = this.wobble > 0 ? Math.sin(time * 22) * 0.12 * this.wobble : 0;
+            const late = bt?.held ? Math.max(0, bt.t - BUTTER_WOBBLE) / (BUTTER_MAX - BUTTER_WOBBLE) : 0;   // losing a butter
+            const wob = (this.wobble > 0 ? Math.sin(time * 22) * 0.12 * this.wobble : 0) + Math.sin(time * 15) * 0.13 * late;
             const tilt = this._q2.setFromUnitVectors(UP, this.normal);
+            if (bt) yawQ.setFromAxisAngle(UP, this.yaw + bt.spin);
             root.quaternion.copy(tilt).multiply(yawQ)
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.lean + wob))
                 .multiply(new THREE.Quaternion().setFromAxisAngle(UP, flip));
@@ -1323,7 +1473,7 @@ export class Player {
                 root.quaternion.slerpQuaternions(this._fromQ, root.quaternion.clone(), 1 - ease01(this.turnIn));
                 this.turnIn = Math.max(0, this.turnIn - dt * 3.5);
             }
-            root.position.copy(this.pos);
+            root.position.copy(this.pos).add(this.endOff.multiplyScalar(Math.exp(-6 * dt)));
 
             // Riding fakie he looks and leads toward the tail: own poses.
             const fk = this.switchStance ? 'Fakie' : '';
@@ -1332,8 +1482,10 @@ export class Player {
             else if (input.up && this.state === 'ride') base = POSES['tuck' + fk];
             const crouch = Math.max(this.charge, this.compress);
             blendPose(target, base, POSES['crouch' + fk], crouch);
+            if (bt) this.butterPose(target, bt);
             this.poseHook?.(target);     // a finish scene can take over an arm (the trophy)
-            rider.blendTo(target, 12, dt);
+            rider.blendTo(target, bt ? 18 : 12, dt);
+            if (bt) this.setOnEnd(root, rider, bt, flip);
         }
         rider.update(time);
     }

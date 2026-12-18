@@ -106,7 +106,7 @@ export class Sound {
         const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         // How hard the edge is biting: the board's lean eases in and out, so
         // the sound swells through a turn instead of switching on with the key.
-        const bite = onSnow ? Math.min(1, Math.abs(p.lean) / 0.42) : 0;
+        const bite = onSnow ? Math.max(Math.min(1, Math.abs(p.lean) / 0.42), p.butter?.held ? p.butter.k * 0.6 : 0) : 0;
         const carve = onSnow ? Math.max(bite, Math.abs(steer) * 0.5) : 0;
         const brake = onSnow && input.down ? 1 : 0;
         const sp = Math.min(1, kmh / 90);
