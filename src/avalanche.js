@@ -2,15 +2,15 @@ import * as THREE from 'three';
 
 // Once in a long while the whole hill lets go above you. A wall of snow comes
 // down the run: stay ahead of it to the finish, or that's it.
-import { IS_PIPE } from './level.js';
+import { IS_PIPE, IS_POWDER } from './level.js';
 
 export const AVALANCHE_CHANCE = 0.04;      // of a run having one
 const FROM_S = 130, TO_S = 380;            // where on the run it lets go
 const HEAD_START = 75;                     // how far above you it starts (m)
 // It runs at SPEED, plus CHASE for every metre you're ahead, so it's always
 // breathing down your neck. Clean fast riding down the chute just beats it;
-// slowing down for the cliff doesn't.
-const SPEED = 15, CHASE = 0.11, ACCEL = 7; // m/s, 1/s, m/s²
+// slowing down for the cliff doesn't. Deep snow holds it back as much as you.
+const SPEED = IS_POWDER ? 11.5 : 15, CHASE = 0.11, ACCEL = 7; // m/s, 1/s, m/s²
 const STOP = 11;                           // how fast it piles up (m/s²)
 const COUNT = 1000, WIDTH = 58, DEPTH = 44; // lumps, half width and length of the cloud (m)
 const PUFFS = 700;                         // powder billowing over them

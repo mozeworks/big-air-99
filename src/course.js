@@ -4,9 +4,11 @@ import {
     profileHeight, profileGrade, ledgeDelta, LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT,
     COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, LIP2_S, CLIFF_S, CLIFF_X, LEDGE_START_S, FEATURES, RAIL, BOUNDS,
     QP, TOMBSTONE, DECK_RAIL, MINI, miniKickerHeight, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
-    WALLS, PIPE, wallAt, wallDepth, inHalfpipe,
+    WALLS, PIPE, wallAt, wallDepth, inHalfpipe, inDeepSnow,
 } from './profile.js';
-import { IS_PIPE } from './level.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER } from './level.js';
+import { powderRelief, plantTrees, CLIFFS, cliffEdge, cliffDrop, LOGS, STUMPS } from './powder.js';
+import { buildRedwoods, buildLogs, buildStumps, buildCliffRock } from './redwoods.js';
 import { AD_ASPECT, drawAd } from './billboard.js';
 import { SKY_LOW } from './fx.js';
 
@@ -33,6 +35,7 @@ function lateral(x, s) {
     if (d <= 0) return 0;
     const rough = noise2(x * 0.08, s * 0.05) * 2 + noise2(x * 0.25, s * 0.2) * 0.6;
     const k = Math.min(1, d / 8);
+    if (IS_POWDER) return d * 0.28 + d * d * 0.008 + rough * k * 1.2;   // a wide gully: forest rising on both sides
     if (x > 0) return d * 0.32 + d * d * 0.012 + rough * k * 2.2;
     const berm = 1.6 * Math.exp(-((d - 2.5) ** 2) / 4);
     return berm - Math.max(0, d - 4) ** 1.35 * 0.35 + rough * k * 1.6;
@@ -46,6 +49,7 @@ function ledgeWeight(x) {
 
 export function heightAt(x, z) {
     const s = -z;
+    if (IS_POWDER) return profileHeight(s) + lateral(x, s) + powderRelief(x, s, FINISH_S, noise2);
     const h = profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s) + miniKickerHeight(x, s);
     return tubeTerrain(x, s, h);
 }
@@ -72,7 +76,7 @@ export function normalAt(x, z, out = _n) {
     return out.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
 }
 
-export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe, TUBE, tubeFloor, inTubePipe, WALLS, PIPE, wallAt, wallDepth, inHalfpipe };
+export { QP, TOMBSTONE, DECK_RAIL, inQuarterPipe, TUBE, tubeFloor, inTubePipe, WALLS, PIPE, wallAt, wallDepth, inHalfpipe, inDeepSnow };
 export { LIP_S, KICKER_START_S, KNUCKLE_S, SWEET_SPOT, W as COURSE_HALF_WIDTH, S_MIN, S_MAX, FINISH_S, profileGrade, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, RAIL, BOUNDS };
 
 // ---------------------------------------------------------------- mesh
@@ -88,7 +92,7 @@ const TOMB_ICE = new THREE.Color(0x9cc8f0);
 // How far the tube's concrete headwalls reach past the pipe on each side.
 const HEADWALL_SIDE = 0.8;
 
-function buildTerrainMesh() {
+function buildTerrainMesh(trees) {
     const ds = 0.5;
     // Columns every 1.25 m, but much finer across the quarter pipe so the
     // transition, coping and tombstone are smooth and match the physics.
@@ -103,7 +107,8 @@ function buildTerrainMesh() {
         const extra = w !== WALLS[TOMBSTONE.wall] ? 0.3 : 2 * TOMBSTONE.h / Math.tan(w.maxDeg * Math.PI / 180) + TOMBSTONE.top + 0.3;
         spans.push(w.side < 0 ? [cope - extra, cope + 0.6, 0.08] : [cope - 0.6, cope + extra, 0.08]);
     }
-    if (!IS_PIPE) spans.push([TUBE.x - TUBE.R - 2.5, TUBE.x + TUBE.R + 2.5, 0.15]);
+    if (IS_BIGAIR) spans.push([TUBE.x - TUBE.R - 2.5, TUBE.x + TUBE.R + 2.5, 0.15]);
+    if (IS_POWDER) spans.push([-X_EXTENT, X_EXTENT, 1]);
     if (IS_PIPE) spans.push([-PIPE.flat - 1, PIPE.flat + 1, 0.5]);   // flat bottom
     const stepAt = x => spans.reduce((st, [a, b, k]) => (x >= a && x <= b ? Math.min(st, k) : st), 1.25);
     for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += stepAt(x)) xs.push(x);
@@ -113,6 +118,7 @@ function buildTerrainMesh() {
     const pos = new Float32Array(cols * rows * 3);
     const col = new Float32Array(cols * rows * 3);
     const c = new THREE.Color();
+    const shade = IS_POWDER ? treeShade(trees, cols, rows, ds) : null;
 
     for (let r = 0; r < rows; r++) {
         const s = S_MIN + r * ds;
@@ -125,7 +131,8 @@ function buildTerrainMesh() {
             const d = Math.abs(x) - W;
             const qpH = qpHeight(x, s);
             const wl = qpH > 0.02 ? wallAt(x, s) : null;
-            if (wl && qpH >= lateral(x, s)) {
+            if (IS_POWDER) powderColor(c, x, s, ds, shade[r * cols + k]);
+            else if (wl && qpH >= lateral(x, s)) {
                 // Quarter pipe: smooth packed snow, a dyed coping line,
                 // and a blue-ice tombstone with an orange top.
                 const n = normalAt(x, -s);
@@ -196,12 +203,48 @@ function buildTerrainMesh() {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, p), 1));
     geo.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !IS_POWDER, emissive: IS_POWDER ? 0x1c222c : 0 });   // deep snow: soft curves, and bright
     return new THREE.Mesh(geo, mat);
 }
 
-// Low-poly pines, instanced. Returns positions for collision.
-function buildTrees(scene) {
+const POWDER_SHADE = new THREE.Color(0x9fb4dc);
+function powderColor(c, x, s, ds, shade) {
+    const n = normalAt(x, -s);
+    c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, (1 - n.y) * 1.5 + noise2(x * 0.15, s * 0.1) * 0.3)).lerp(POWDER_SHADE, shade);
+    // Just under a cliff's edge: rock.
+    for (const cl of CLIFFS) {
+        const d = s - cliffEdge(cl, x);
+        if (d >= 0 && d < ds && cliffDrop(cl, x) > 0.7) c.copy(cl.h < 3 ? POWDER_SHADE : ROCK);
+    }
+}
+
+// How much each bit of snow is in the shade of the redwoods, 0..1: the long
+// shadows they throw back up the hill, and the hollow round each trunk.
+function treeShade(trees, cols, rows, ds) {
+    const out = new Float32Array(cols * rows);
+    const SX = -0.54, SZ = -0.84;      // away from the sun, in (x, s)
+    const dab = (x, s, r, k) => {
+        const c0 = Math.ceil(x - r + X_EXTENT), c1 = Math.floor(x + r + X_EXTENT);
+        for (let c = Math.max(0, c0); c <= Math.min(cols - 1, c1); c++) for (let i = Math.max(0, Math.ceil((s - r - S_MIN) / ds)); i <= Math.min(rows - 1, (s + r - S_MIN) / ds); i++) {
+            const d = Math.hypot(c - X_EXTENT - x, S_MIN + i * ds - s) / r;
+            if (d < 1) out[i * cols + c] = Math.max(out[i * cols + c], k * Math.min(1, (1 - d) * 2.2));
+        }
+    };
+    for (const t of trees) {
+        if (!t.r) { dab(t.x, -t.z, 2.2 * t.scale, 0.5); continue; }
+        dab(t.x, -t.z, t.r + 1.5, 0.75);
+        const len = t.h * 0.7;
+        for (let d = t.r; d < len; d += 0.6) {
+            const u = d / len, crown = u > 0.42;
+            dab(t.x + SX * d, -t.z + SZ * d, crown ? (2.6 + t.r * 1.5) * (1.25 - u) * 1.1 + 0.4 : t.r * (1 - u * 0.5) + 0.6, crown ? 0.42 : 0.6);
+        }
+    }
+    return out;
+}
+
+// Where the trees are: { x, y, z, scale } for a pine, plus { r, h } for a redwood.
+function placeTrees() {
+    if (IS_POWDER) return plantTrees(FINISH_S, BILLBOARD).map(t => ({ ...t, z: -t.s, y: heightAt(t.x, -t.s), scale: t.scale ?? t.r }));
     const trees = [];
     let seed = 7;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -217,7 +260,11 @@ function buildTrees(scene) {
             trees.push({ x, z: zz, y: heightAt(x, zz), scale });
         }
     }
+    return trees;
+}
 
+// Low-poly pines, instanced.
+function buildTrees(scene, trees) {
     const foliageGeo = new THREE.BufferGeometry();
     const parts = [
         new THREE.ConeGeometry(1.9, 3.2, 6).translate(0, 2.8, 0),
@@ -239,7 +286,6 @@ function buildTrees(scene) {
         trunks.setMatrixAt(i, m);
     });
     scene.add(foliage, trunks);
-    return trees;
 }
 
 function mergeGeometries(geos) {
@@ -284,12 +330,20 @@ function buildFlags(scene) {
 
 // Roadside signs: chunky 90s course boards.
 function buildSigns(scene, out) {
-    for (const [s, side, lines] of [
+    for (const [s, side, lines, at = W - 1.2] of IS_POWDER ? [
+        [18, 1, ['DEEP POWDER', 'NO GROOMERS'], 8],
+        [18, -1, ['TREE WELLS', 'RIDE SMART'], 8],
+        [172, -1, ['CLIFF', '↓ 5 M'], 14],
+        [182, 1, ['CLIFF', '↓ 3 M'], 20],
+        [458, -1, ['BIG CLIFF', '↓ 9 M'], 9],
+        [458, 1, ['EASY WAY', 'ROUND →'], 18],
+        [676, -1, ['PILLOWS', 'HOP HOP HOP'], 4],
+    ] : [
         [65, 1, ['RAIL →', 'OLLIE ON']],
         [138, 1, ['TUBE →', 'STAY RIGHT']],
         [16, -1, ['← QUARTER', 'PIPE + RAIL']],
     ]) {
-        const grp = courseBoard(lines), x = side * (W - 1.2);
+        const grp = courseBoard(lines), x = side * at;
         grp.position.set(x, heightAt(x, -s), -s);
         grp.rotation.y = -side * 0.35;
         scene.add(grp);
@@ -306,7 +360,7 @@ function canvasTexture(canvas) {
 
 // The big MOSELEY ad, one per level, off to the side where you can't miss it:
 // [how far down the run, x, turned toward the run by].
-export const BILLBOARD = IS_PIPE ? [40, -25, 0.45] : [172, -24.5, 0.4];
+export const BILLBOARD = IS_PIPE ? [40, -25, 0.45] : IS_POWDER ? [112, -29, 0.4] : [172, -24.5, 0.4];
 function buildBillboard(scene, out) {
     const [s, bx, turn] = BILLBOARD, w = 10, h = w * 400 / 1024, z = -s;
     const grp = new THREE.Group();
@@ -532,7 +586,7 @@ function checkerTexture(n = 2) {
 // Finish arch across the run: checkered pillars, a FINISH banner (readable
 // from both sides), checkered flags on top and a checkered line in the snow.
 function buildFinish(scene) {
-    const z = -FINISH_S, span = W + 0.8, height = 6;
+    const z = -FINISH_S, span = IS_POWDER ? 13 : W + 0.8, height = 6;
     const y = Math.max(heightAt(-span, z), heightAt(span, z));
     const group = new THREE.Group();
 
@@ -754,18 +808,21 @@ function buildBackdrop(sky) {
 }
 
 export function buildCourse(scene, sky) {
-    const terrain = buildTerrainMesh();
+    const trees = placeTrees();
+    const terrain = buildTerrainMesh(trees);
     scene.add(terrain);
-    const trees = buildTrees(scene);
+    buildTrees(scene, trees.filter(t => !t.r));
+    if (IS_POWDER) { buildRedwoods(scene, trees.filter(t => t.r)); buildCliffRock(scene, heightAt, W); }
     const signs = [];
     if (IS_PIPE) buildPipeDressing(scene, signs);
-    else { buildFlags(scene); buildSigns(scene, signs); }
+    else { if (IS_BIGAIR) buildFlags(scene); buildSigns(scene, signs); }
     buildBoundary(scene, signs);
     buildBillboard(scene, signs);
     if (IS_PIPE) buildPipeFinish(scene); else buildFinish(scene);
-    const rails = IS_PIPE ? [] : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
+    const stumps = IS_POWDER ? buildStumps(scene, STUMPS, heightAt) : [];
+    const rails = IS_PIPE ? [] : IS_POWDER ? buildLogs(scene, LOGS, heightAt) : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
-    if (!IS_PIPE) buildTube(scene);
+    if (IS_BIGAIR) buildTube(scene);
     const peaks = buildBackdrop(sky);
 
     // Bucket trees by downhill distance for cheap collision checks.
@@ -780,18 +837,39 @@ export function buildCourse(scene, sky) {
         signs,
         peaks,           // their materials, for the weather
         rails,
+        stumps,
         barrels,
         // Is (x, z) among a tree's branches? For placing cameras.
         inBranches(x, z, margin = 0.5) {
-            return trees.some(t => Math.hypot(t.x - x, t.z - z) < 1.9 * t.scale + margin);
+            return trees.some(t => Math.hypot(t.x - x, t.z - z) < (t.r ? t.r * 1.2 : 1.9 * t.scale) + margin)
+                || stumps.some(t => Math.hypot(t.x - x, t.z - z) < t.r + margin);
+        },
+        // Nearest x to this one where he can stand at s with clear snow ahead.
+        clearX(x, s, edge) {
+            for (let d = 0; d < edge * 2; d += 0.5) for (const at of [x - d, x + d]) {
+                if (Math.abs(at) > edge) continue;
+                let ok = true;
+                for (let a = -1; ok && a < 14; a += 1) ok = !this.inBranches(at, -(s + a), 0.9);
+                if (ok && !rails.some(r => s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(at - r.a.x) < 2.2)) return at;
+            }
+            return x;
+        },
+        // Slide a camera at p sideways out of any trunk it has ended up in.
+        clearOfTrunks(p, gap = 0.8) {
+            const b = Math.floor(-p.z / 10);
+            for (const k of [b - 1, b, b + 1]) for (const t of buckets.get(k) || []) {
+                if (!t.r) continue;
+                const dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz) || 1e-3, r = t.r * 1.5 + gap;
+                if (d < r) { p.x = t.x + dx / d * r; p.z = t.z + dz / d * r; }
+            }
         },
         treeNear(x, y, z) {
             const b = Math.floor(-z / 10);
             for (const k of [b - 1, b, b + 1]) {
                 for (const t of buckets.get(k) || []) {
                     const dx = t.x - x, dz = t.z - z;
-                    const r = 0.75 * t.scale + 0.35;
-                    if (dx * dx + dz * dz < r * r && y < t.y + 6 * t.scale) return t;
+                    const r = t.r ? t.r * 1.1 + 0.25 : 0.75 * t.scale + 0.35;
+                    if (dx * dx + dz * dz < r * r && y < t.y + (t.h ?? 6 * t.scale)) return t;
                 }
             }
             return null;
