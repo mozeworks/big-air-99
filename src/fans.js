@@ -1,7 +1,8 @@
 // The two spring-break fans at the finish line: smooth, rounded people to
 // match the rider, in bikinis, shades and fuzzy snow boots.
+// Two tall, full-figured women.
 //
-// buildFan(i) -> Group facing +Z, feet at y = 0, about 1.7 m tall. Joints are
+// buildFan(i) -> Group facing +Z, feet at y = 0, about 1.77 m tall. Joints are
 // pivots in userData (hips, knees, shoulders, elbows, head, hair), posed by
 // runPose() and hugPose().
 import * as THREE from 'three';
@@ -11,7 +12,7 @@ const LOOKS = [
     { skin: 0xa8693f, suit: 0x12b9ae, trim: 0xd6fff6, hair: 0x7a3417, hairDark: 0x4f1f0e, lips: 0x8e3340, tail: true },
 ];
 const FUR = 0xf4ead8, BOOT = 0xc79a6b, SOLE = 0x6b4a33;
-const HIP_Y = 0.86, THIGH = 0.41, SHOULDER = new THREE.Vector3(0.15, 1.308, -0.002), UPPER = 0.265;
+const HIP_Y = 0.86, THIGH = 0.41, SHOULDER = new THREE.Vector3(0.161, 1.308, -0.002), UPPER = 0.265;
 
 const lam = (color, o = {}) => new THREE.MeshLambertMaterial({ color, ...o });
 const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
@@ -71,10 +72,10 @@ export const ball = (r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
 
 // ------------------------------------------------------------------ body
 const TORSO = [
-    [0.775, 0.02, 0.02, 0.02, 0], [0.795, 0.11, 0.07, 0.08, 0], [0.835, 0.158, 0.09, 0.112, 0], [0.885, 0.17, 0.094, 0.12, 0],
-    [0.945, 0.16, 0.09, 0.105, 0], [1.015, 0.135, 0.084, 0.082, 0], [1.08, 0.122, 0.08, 0.072, 0], [1.15, 0.13, 0.086, 0.078, 0],
-    [1.22, 0.144, 0.092, 0.088, 0], [1.285, 0.154, 0.086, 0.09, 0], [1.325, 0.156, 0.07, 0.078, 0], [1.356, 0.128, 0.054, 0.062, -0.004],
-    [1.385, 0.068, 0.047, 0.05, -0.006], [1.42, 0.047, 0.044, 0.046, -0.002], [1.5, 0.044, 0.043, 0.044, 0.006],
+    [0.765, 0.02, 0.02, 0.02, 0], [0.787, 0.125, 0.08, 0.095, 0], [0.83, 0.19, 0.104, 0.134, 0], [0.885, 0.207, 0.11, 0.143, 0],
+    [0.945, 0.196, 0.108, 0.126, 0], [1.015, 0.166, 0.102, 0.099, 0], [1.08, 0.146, 0.095, 0.086, 0], [1.15, 0.15, 0.098, 0.09, 0],
+    [1.22, 0.162, 0.103, 0.099, 0], [1.285, 0.167, 0.095, 0.1, 0], [1.325, 0.165, 0.077, 0.086, 0], [1.356, 0.135, 0.06, 0.068, -0.004],
+    [1.385, 0.074, 0.051, 0.054, -0.006], [1.42, 0.051, 0.047, 0.049, -0.002], [1.5, 0.047, 0.045, 0.046, 0.006],
 ];
 
 // Skin with the swimsuit drawn on: crisp edges, and it can't poke through.
@@ -96,18 +97,18 @@ function torsoTexture(L) {
     g.beginPath(); g.moveTo(X(0), Y(1.15)); g.lineTo(X(0), Y(1.04)); g.stroke();
     g.beginPath(); g.moveTo(X(Math.PI) - 4, Y(1.3)); g.lineTo(X(Math.PI) - 4, Y(0.96)); g.moveTo(4, Y(1.3)); g.lineTo(4, Y(0.96)); g.stroke();
     g.globalAlpha = 0.7;
-    g.beginPath(); g.ellipse(X(0), Y(1.01), 7, 11, 0, 0, 7); g.fillStyle = shade; g.fill();
+    g.beginPath(); g.ellipse(X(0), Y(1.03), 7, 11, 0, 0, 7); g.fillStyle = shade; g.fill();
     g.globalAlpha = 1;
     const fill = (path, edge = true) => {
         g.beginPath(); path(); g.closePath();
         g.fillStyle = css(L.suit); g.fill();
         if (edge) { g.strokeStyle = css(L.trim); g.lineWidth = 7; g.stroke(); }
     };
-    // Bottoms: high-ish sides, a full seat.
+    // Bottoms: high-waisted, a full seat.
     fill(() => {
-        g.moveTo(-9, Y(0.95));
-        g.quadraticCurveTo(X(-1.5), Y(0.955), X(0), Y(0.915));
-        g.quadraticCurveTo(X(1.5), Y(0.955), W + 9, Y(0.95));
+        g.moveTo(-9, Y(0.985));
+        g.quadraticCurveTo(X(-1.5), Y(0.99), X(0), Y(0.965));
+        g.quadraticCurveTo(X(1.5), Y(0.99), W + 9, Y(0.985));
         g.lineTo(W + 9, H + 9); g.lineTo(-9, H + 9);
     });
     // Top: a sporty band all the way round with a scooped neck, and straps.
@@ -136,8 +137,8 @@ function buildTorso(L) {
         rows: 56, sides: 40,
         shape(p, a, y) {
             const front = Math.max(0, Math.cos(a));
-            p.z += 0.03 * front * bell(y - 1.225, 0.055) * (bell(a - 0.55, 0.45) + bell(a + 0.55, 0.45));
-            p.z -= 0.006 * bell(a, 0.16) * bell(y - 1.1, 0.12);                    // a hint of stomach muscle
+            p.z += 0.036 * front * bell(y - 1.22, 0.06) * (bell(a - 0.55, 0.45) + bell(a + 0.55, 0.45));
+            p.z += 0.007 * front * bell(y - 0.985, 0.05);                          // a soft stomach
             p.z += 0.008 * bell(Math.abs(a) - Math.PI, 0.2) * bell(y - 1.12, 0.14);   // and the hollow of the back
         },
     }), lam(0xffffff, { map: torsoTexture(L) }));
@@ -158,18 +159,18 @@ const fluffy = (g, amount) => {
 
 function buildLeg(L, s, skin) {
     const hip = new THREE.Group();
-    hip.position.set(s * 0.083, HIP_Y, 0);
+    hip.position.set(s * 0.1, HIP_Y, 0);
     hip.add(new THREE.Mesh(loft([
-        [0.03, 0.05, 0.05, 0.06, 0], [0, 0.078, 0.08, 0.092, 0], [-0.09, 0.081, 0.083, 0.088, 0], [-0.2, 0.07, 0.074, 0.072, 0.002],
-        [-0.31, 0.055, 0.06, 0.054, 0.004], [-0.38, 0.049, 0.052, 0.048, 0.003], [-0.425, 0.046, 0.046, 0.045, 0.001], [-0.45, 0.02, 0.02, 0.02, 0],
+        [0.03, 0.063, 0.063, 0.0756, 0], [0, 0.0983, 0.1008, 0.1159, 0], [-0.09, 0.1021, 0.1046, 0.1109, 0], [-0.2, 0.0854, 0.0903, 0.0878, 0.002],
+        [-0.31, 0.0633, 0.069, 0.0621, 0.004], [-0.38, 0.0539, 0.0572, 0.0528, 0.003], [-0.425, 0.0506, 0.0506, 0.0495, 0.001], [-0.45, 0.022, 0.022, 0.022, 0],
     ]), skin));
     const knee = new THREE.Group();
     knee.position.y = -THIGH;
     hip.add(knee);
     knee.add(ball(0.03, skin, 0, 0.004, 0.03, 1, 1.15, 0.8));                        // kneecap
     knee.add(new THREE.Mesh(loft([
-        [0.05, 0.02, 0.02, 0.02, 0], [0.025, 0.044, 0.044, 0.043, 0], [-0.03, 0.0475, 0.046, 0.053, 0], [-0.11, 0.05, 0.043, 0.066, 0],
-        [-0.18, 0.045, 0.039, 0.056, 0], [-0.27, 0.035, 0.034, 0.036, 0], [-0.36, 0.032, 0.032, 0.032, 0],
+        [0.05, 0.022, 0.022, 0.022, 0], [0.025, 0.0484, 0.0484, 0.0473, 0], [-0.03, 0.0523, 0.0506, 0.0583, 0], [-0.11, 0.055, 0.0473, 0.0726, 0],
+        [-0.18, 0.0495, 0.0429, 0.0616, 0], [-0.27, 0.0385, 0.0374, 0.0396, 0], [-0.36, 0.0352, 0.0352, 0.0352, 0],
     ]), skin));
     // Fuzzy boot: suede shaft and foot, rubber sole, a big fleece cuff.
     const suede = lam(BOOT), fur = lam(FUR);
@@ -200,14 +201,14 @@ function buildArm(L, s, skin) {
     const shoulder = new THREE.Group();
     shoulder.position.set(s * SHOULDER.x, SHOULDER.y, SHOULDER.z);
     shoulder.add(new THREE.Mesh(loft([
-        [0.046, 0.008, 0.01, 0.01, 0], [0.034, 0.028, 0.032, 0.032, 0], [0.004, 0.042, 0.046, 0.046, 0], [-0.07, 0.04, 0.043, 0.042, 0],
-        [-0.15, 0.036, 0.038, 0.036, 0], [-0.23, 0.032, 0.032, 0.032, 0], [-0.28, 0.03, 0.03, 0.03, 0], [-0.297, 0.01, 0.01, 0.01, 0],
+        [0.046, 0.0096, 0.012, 0.012, 0], [0.034, 0.0336, 0.0384, 0.0384, 0], [0.004, 0.0504, 0.0552, 0.0552, 0], [-0.07, 0.048, 0.0516, 0.0504, 0],
+        [-0.15, 0.0432, 0.0456, 0.0432, 0], [-0.23, 0.0362, 0.0362, 0.0362, 0], [-0.28, 0.0339, 0.0339, 0.0339, 0], [-0.297, 0.0113, 0.0113, 0.0113, 0],
     ], { sides: 16 }), skin));
     const elbow = new THREE.Group();
     elbow.position.y = -UPPER;
     shoulder.add(elbow);
     elbow.add(new THREE.Mesh(loft([
-        [0.03, 0.01, 0.01, 0.01, 0], [0.012, 0.029, 0.029, 0.029, 0], [-0.05, 0.034, 0.032, 0.033, 0], [-0.13, 0.028, 0.027, 0.027, 0],
+        [0.03, 0.0113, 0.0113, 0.0113, 0], [0.012, 0.0328, 0.0328, 0.0328, 0], [-0.05, 0.0384, 0.0362, 0.0373, 0], [-0.13, 0.0316, 0.0305, 0.0305, 0],
         [-0.2, 0.021, 0.019, 0.019, 0], [-0.235, 0.02, 0.016, 0.016, 0], [-0.25, 0.018, 0.014, 0.014, 0],
     ], { sides: 16 }), skin));
     // Hand: palm, four slightly curled fingers and a thumb. The palm faces in.
@@ -246,7 +247,7 @@ function skull(x, y, z, s = 1, out = new THREE.Vector3()) {
 function buildHead(L, skin) {
     const head = new THREE.Group();
     head.position.set(0, 1.553, 0.012);
-    head.scale.setScalar(1.1);
+    head.scale.setScalar(1.06);
     const dir = new THREE.Vector3(), on = (x, y, z, s = 1) => { dir.set(x, y, z).normalize(); return skull(dir.x, dir.y, dir.z, s); };
     const g = new THREE.SphereGeometry(1, 32, 24), p = g.attributes.position, col = [];
     const base = new THREE.Color(L.skin), blush = mix(L.skin, 0xe0605a, 0.35), c = new THREE.Color(), v = new THREE.Vector3();
@@ -355,6 +356,7 @@ export function buildFan(i) {
     const legs = [-1, 1].map(s => buildLeg(L, s, skin)), arms = [-1, 1].map(s => buildArm(L, s, skin));
     const { head, hair } = buildHead(L, skin);
     g.add(...legs.map(l => l.hip), ...arms.map(a => a.shoulder), head);
+    g.scale.setScalar(1.04);
     g.userData = { legs, arms, head, hair };
     g.visible = false;
     return g;
