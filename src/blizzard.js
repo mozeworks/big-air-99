@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { campPose } from './offboard.js';
-import { buildDog } from './celebrate.js';
+import { buildDog } from './dog.js';
 import { IS_PIPE, IS_POWDER } from './level.js';
 
 // Now and then the weather turns on him. The snow closes in until he's riding

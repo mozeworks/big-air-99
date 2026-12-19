@@ -112,6 +112,9 @@ Trees, and the sides of stumps and logs, don't move.
 - `src/course.js` — terrain mesh, trees, flags, backdrop, collision.
 - `src/powder.js` / `src/redwoods.js` — the powder level: its shape and what
   stands where / the trees, logs, stumps and cliff rock you see.
+- `src/fans.js` / `src/dog.js` / `src/cowboy.js` — the fans, the border collie
+  and Tex the announcer (what they do is in `src/celebrate.js` and
+  `src/announcer.js`).
 - `src/rider.js` — articulated rider; poses + two-bone IK for arms and legs.
 - `src/player.js` — physics, carving, ollie, spins, grabs, landing evaluation.
 - `src/injury.js` — injury model and persistence.
