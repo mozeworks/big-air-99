@@ -1,136 +1,17 @@
 import * as THREE from 'three';
+import { buildCowboy, holdMic } from './cowboy.js';
 
 // Halfpipe finish: the contest announcer, a cowboy with a big hat, long
 // hair and shades, and a handheld mic, walks out jabbering away, hands the rider a gold trophy and
 // rolls out a giant novelty check. Somebody in the crowd keeps pegging him
 // with snowballs. Same interface as Celebration (start / update / stop).
 const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-const C = {
-    skin: 0xd99a6c, hat: 0x7a4a24, band: 0x2a1a10, shirt: 0xc4161c, yoke: 0xf2efe6, vest: 0x5a3a22,
-    jeans: 0x2c4a7a, boot: 0x4a2a14, buckle: 0xf2c230, stache: 0x3a2414, mic: 0x1a1a1a, grille: 0x9aa0a8,
-    gold: 0xf2c230, base: 0x15161a, hair: 0x6b4a2c, shades: 0x0c0c10,
-};
+const C = { gold: 0xf2c230, base: 0x15161a };
 
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
     m.position.set(x, y, z);
     return m;
-}
-
-// Built facing +Z, feet at y = 0. Shoulders and elbows are pivots.
-function buildCowboy() {
-    const g = new THREE.Group();
-    const body = new THREE.Group();            // everything above the hips leans
-    body.position.y = 0.9;
-    g.add(body);
-    const leg = x => {
-        const p = new THREE.Group();
-        p.position.set(x, 0.9, 0);
-        p.add(box(0.15, 0.62, 0.16, C.jeans, 0, -0.33, 0));
-        p.add(box(0.16, 0.3, 0.18, C.boot, 0, -0.74, 0.01));          // boot shaft
-        p.add(box(0.15, 0.09, 0.3, C.boot, 0, -0.86, 0.07));           // foot, pointy toe
-        p.add(box(0.1, 0.06, 0.08, 0x2a160a, 0, -0.9, -0.06));          // heel
-        g.add(p);
-        return p;
-    };
-    const legL = leg(-0.1), legR = leg(0.1);
-    body.add(box(0.36, 0.12, 0.22, C.jeans, 0, 0.02, 0));              // hips
-    body.add(box(0.38, 0.06, 0.23, 0x3a2414, 0, 0.1, 0));              // belt
-    body.add(box(0.13, 0.09, 0.02, C.buckle, 0, 0.1, 0.12));           // the buckle
-    body.add(box(0.36, 0.46, 0.22, C.shirt, 0, 0.36, 0));              // shirt
-    body.add(box(0.37, 0.1, 0.225, C.yoke, 0, 0.53, 0));               // white yoke
-    for (const sx of [-1, 1]) body.add(box(0.11, 0.44, 0.23, C.vest, sx * 0.13, 0.34, 0.003));   // vest fronts
-    body.add(box(0.03, 0.12, 0.02, 0x111111, 0, 0.52, 0.12));          // bolo tie
-    body.add(box(0.05, 0.05, 0.025, C.buckle, 0, 0.55, 0.125));
-    body.add(box(0.09, 0.08, 0.09, C.skin, 0, 0.63, 0));               // neck
-    const head = new THREE.Group();
-    head.position.y = 0.78;
-    body.add(head);
-    head.add(box(0.22, 0.25, 0.22, C.skin, 0, 0, 0));
-    head.add(box(0.07, 0.06, 0.05, 0xc4845a, 0, -0.01, 0.125));        // nose
-    head.add(box(0.2, 0.05, 0.04, C.stache, 0, -0.055, 0.115));        // big mustache
-    for (const sx of [-1, 1]) {
-        const tip = box(0.05, 0.08, 0.035, C.stache, sx * 0.105, -0.085, 0.11);
-        tip.rotation.z = sx * 0.3;
-        head.add(tip);
-        head.add(box(0.03, 0.03, 0.01, 0x111111, sx * 0.055, 0.04, 0.112));   // eyes
-        head.add(box(0.06, 0.015, 0.01, C.stache, sx * 0.055, 0.075, 0.112)); // brows
-    }
-    const mouth = box(0.07, 0.025, 0.01, 0x5a1a12, 0, -0.095, 0.112);
-    head.add(mouth);
-    // Long hair, down past his collar (a wig, as it turns out).
-    const hair = new THREE.Group();
-    hair.add(box(0.24, 0.05, 0.24, C.hair, 0, 0.125, 0));                // on top, under the hat
-    hair.add(box(0.25, 0.46, 0.07, C.hair, 0, -0.1, -0.125));            // down the back
-    for (const sx of [-1, 1]) {
-        hair.add(box(0.045, 0.34, 0.16, C.hair, sx * 0.125, -0.04, -0.04));   // over the ears
-        const tip = box(0.06, 0.12, 0.06, C.hair, sx * 0.1, -0.36, -0.12);   // flicked-out ends
-        tip.rotation.z = sx * 0.4;
-        hair.add(tip);
-    }
-    head.add(hair);
-    // Aviator shades.
-    const shades = new THREE.Group();
-    for (const sx of [-1, 1]) {
-        shades.add(box(0.09, 0.055, 0.02, C.shades, sx * 0.055, 0.035, 0.122));
-        shades.add(box(0.012, 0.012, 0.2, C.shades, sx * 0.118, 0.048, 0.02));   // arms back to the ears
-        shades.add(box(0.03, 0.008, 0.005, 0xb8c8ff, sx * 0.07, 0.05, 0.133));  // glint
-    }
-    shades.add(box(0.03, 0.012, 0.015, C.gold, 0, 0.055, 0.124));           // gold bridge
-    head.add(shades);
-    // The hat: wide brim curled up at the sides, tall dented crown.
-    const hat = new THREE.Group();
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.025, 14), mat(C.hat));
-    brim.scale.set(1, 1, 0.82);
-    hat.add(brim);
-    for (const sx of [-1, 1]) {
-        const curl = box(0.1, 0.025, 0.42, C.hat, sx * 0.31, 0.05, 0);
-        curl.rotation.z = sx * 0.75;
-        hat.add(curl);
-    }
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 10), mat(C.hat));
-    crown.position.y = 0.12;
-    crown.scale.set(1, 1, 0.85);
-    hat.add(crown);
-    hat.add(Object.assign(box(0.05, 0.04, 0.2, 0x5e3818, 0, 0.225, 0), {}));   // crease on top
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.045, 10), mat(C.band));
-    band.position.y = 0.04;
-    band.scale.set(1, 1, 0.85);
-    hat.add(band);
-    hat.position.set(0, 0.14, 0);
-    head.add(hat);
-    // Arms: shoulder pivot, upper arm, elbow pivot, forearm and hand.
-    const arm = sx => {
-        const sh = new THREE.Group();
-        sh.position.set(sx * 0.23, 0.53, 0);
-        sh.add(box(0.11, 0.3, 0.12, C.shirt, 0, -0.15, 0));
-        const el = new THREE.Group();
-        el.position.y = -0.3;
-        sh.add(el);
-        el.add(box(0.1, 0.28, 0.11, C.shirt, 0, -0.14, 0));
-        el.add(box(0.09, 0.03, 0.12, C.yoke, 0, -0.27, 0));            // cuff
-        const hand = new THREE.Group();
-        hand.position.y = -0.33;
-        el.add(hand);
-        hand.add(box(0.08, 0.09, 0.08, C.skin, 0, 0, 0));
-        body.add(sh);
-        return { sh, el, hand };
-    };
-    const armR = arm(-1), armL = arm(1);   // his right is on -x (he faces +z)
-    // The mic, held up to his mouth.
-    const mic = new THREE.Group();
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.016, 0.2, 8), mat(C.mic));
-    mic.add(handle);
-    const grille = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), mat(C.grille));
-    grille.position.y = 0.12;
-    mic.add(grille);
-    mic.position.set(0, 0.04, 0.02);
-    armR.hand.add(mic);
-    // What the first snowball knocks off, and where each sits on his head.
-    const loose = [hat, shades, hair].map(o => ({ obj: o, pos: o.position.clone(), rot: o.rotation.clone() }));
-    g.userData = { body, head, hat, loose, mouth, legL, legR, armR, armL, mic };
-    g.visible = false;
-    return g;
 }
 
 // A gold cup on a black plinth, ~0.5 m tall. Base at y = 0.
@@ -141,11 +22,11 @@ function buildTrophy() {
     g.add(box(0.14, 0.05, 0.14, C.base, 0, 0.125, 0));
     const pts = [[0.0, 0], [0.07, 0], [0.07, 0.02], [0.025, 0.05], [0.025, 0.16], [0.05, 0.19], [0.13, 0.26], [0.14, 0.38], [0.135, 0.39], [0.0, 0.3]]
         .map(([x, y]) => new THREE.Vector2(x, y));
-    const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 16), gold);
+    const cup = new THREE.Mesh(new THREE.LatheGeometry(pts, 36), gold);
     cup.position.y = 0.15;
     g.add(cup);
     for (const sx of [-1, 1]) {
-        const h = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 12, Math.PI * 1.2), gold);
+        const h = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 10, 26, Math.PI * 1.2), gold);
         h.position.set(sx * 0.14, 0.45, 0);
         h.rotation.z = sx > 0 ? -Math.PI * 0.6 : Math.PI * 0.4;
         g.add(h);
@@ -434,14 +315,14 @@ export class Announcer {
         const ph = t * 9;
         u.legL.rotation.x = Math.sin(ph) * 0.6 * walk;
         u.legR.rotation.x = -Math.sin(ph) * 0.6 * walk;
+        u.legL.userData.knee.rotation.x = (0.15 + 0.8 * Math.max(0, Math.sin(ph + 1))) * walk;
+        u.legR.userData.knee.rotation.x = (0.15 + 0.8 * Math.max(0, -Math.sin(ph + 1))) * walk;
         if (walk) { m.position.y += Math.abs(Math.sin(ph)) * 0.04; if (Math.random() < 0.3) this.hooks.spray?.(m.position); }
 
         // Arms: mic up at the mouth (right), trophy out in the left until he
         // hands it over, then that arm waves around as he talks.
         const talk = t > WALK_END - 0.6;
-        u.armR.sh.rotation.set(-1.0, 0, -0.35);
-        u.armR.el.rotation.set(-1.55, 0, 0);
-        u.armR.hand.rotation.set(0.55, 0, 0);
+        holdMic(m);
         const handing = t > 5.0 && t < 6.0;
         if (this.trophyHandedAt === null) {
             u.armL.sh.rotation.set(handing ? -1.25 : -0.55, 0, handing ? -0.35 : 0.15);

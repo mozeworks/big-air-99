@@ -1,104 +1,11 @@
 import * as THREE from 'three';
+import { buildFan, runPose, hugPose } from './fans.js';
+import { buildDog } from './dog.js';
 
 // Finish line: two spring-break fans in bikinis and fuzzy snow boots run out,
 // hug the rider, and hearts float up. Every few runs it's a happy border
 // collie instead: gallops out barking, does a lap around him, then jumps up
 // on him with its tail going. Played before the RUN COMPLETE screen.
-const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-const SKIN = [0xe8b896, 0xa86b45];
-const SUITS = [[0xff2d8a, 0xffe14d], [0x19d3c5, 0xff7a1a]];      // bikini, then hair
-const BOOT = 0xf4efe6;
-
-function box(w, h, d, color, x = 0, y = 0, z = 0) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
-    m.position.set(x, y, z);
-    return m;
-}
-
-// Built facing +Z, feet at y = 0. Limbs hang from pivots so they can swing.
-function buildFan(i) {
-    const skin = SKIN[i], [suit, hair] = SUITS[i];
-    const g = new THREE.Group();
-    const limb = (x, y, parts) => {
-        const p = new THREE.Group();
-        p.position.set(x, y, 0);
-        for (const m of parts) p.add(m);
-        g.add(p);
-        return p;
-    };
-    const legL = limb(-0.09, 0.82, [box(0.12, 0.62, 0.13, skin, 0, -0.31, 0), box(0.17, 0.26, 0.2, BOOT, 0, -0.7, 0.02)]);
-    const legR = limb(0.09, 0.82, [box(0.12, 0.62, 0.13, skin, 0, -0.31, 0), box(0.17, 0.26, 0.2, BOOT, 0, -0.7, 0.02)]);
-    g.add(box(0.3, 0.14, 0.17, suit, 0, 0.84, 0));                        // bottoms
-    g.add(box(0.27, 0.42, 0.16, skin, 0, 1.12, 0));                       // torso
-    g.add(box(0.29, 0.11, 0.18, suit, 0, 1.24, 0.005));                   // top
-    g.add(box(0.06, 0.12, 0.17, skin, 0, 1.38, 0));                       // neck
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 0), mat(skin));
-    head.position.set(0, 1.52, 0);
-    g.add(head);
-    g.add(box(0.27, 0.12, 0.26, hair, 0, 1.62, -0.02));                   // hair on top
-    g.add(box(0.27, 0.42, 0.08, hair, 0, 1.38, -0.12));                   // and down the back
-    g.add(box(0.2, 0.05, 0.04, 0x111111, 0, 1.54, 0.11));                 // shades
-    const armL = limb(-0.18, 1.3, [box(0.08, 0.55, 0.09, skin, 0, -0.27, 0)]);
-    const armR = limb(0.18, 1.3, [box(0.08, 0.55, 0.09, skin, 0, -0.27, 0)]);
-    g.userData = { legL, legR, armL, armR };
-    g.scale.setScalar(0.93);
-    g.visible = false;
-    return g;
-}
-
-// Border collie, built facing +Z with its feet at y = 0: black coat, white
-// blaze, muzzle, ruff, legs and tail tip, tan eyebrows. The front half hangs
-// off a pivot at the hips so it can rear up onto its back legs.
-const DOG = { black: 0x17171a, white: 0xf3f1ec, tan: 0xc4823a, pink: 0xe8708a };
-export function buildDog() {
-    const root = new THREE.Group();
-    const HIP = new THREE.Vector3(0, 0.36, -0.18);
-    const body = new THREE.Group();
-    body.position.copy(HIP);
-    root.add(body);
-    const onBody = (m) => { m.position.sub(HIP); body.add(m); return m; };
-    onBody(box(0.2, 0.19, 0.5, DOG.black, 0, 0.42, 0.02));                // back and sides
-    onBody(box(0.14, 0.05, 0.3, DOG.white, 0, 0.33, 0.06));               // belly
-    onBody(box(0.22, 0.23, 0.15, DOG.white, 0, 0.44, 0.26));              // white ruff
-    const neck = onBody(box(0.13, 0.17, 0.12, DOG.black, 0, 0.55, 0.3));
-    neck.rotation.x = -0.5;
-    const head = new THREE.Group();
-    head.position.set(0, 0.64, 0.37).sub(HIP);
-    body.add(head);
-    head.add(box(0.15, 0.13, 0.15, DOG.black, 0, 0, 0.02));                // skull
-    head.add(box(0.04, 0.02, 0.15, DOG.white, 0, 0.066, 0.02));            // blaze over the top
-    head.add(box(0.04, 0.1, 0.02, DOG.white, 0, 0.01, 0.095));             // and down the face
-    head.add(box(0.085, 0.07, 0.11, DOG.white, 0, -0.03, 0.13));           // muzzle
-    head.add(box(0.04, 0.03, 0.03, DOG.black, 0, -0.008, 0.19));           // nose
-    const tongue = box(0.04, 0.012, 0.07, DOG.pink, 0, -0.075, 0.15);
-    tongue.rotation.x = 0.55;
-    head.add(tongue);
-    for (const sx of [-1, 1]) {
-        head.add(box(0.026, 0.016, 0.01, DOG.tan, sx * 0.04, 0.035, 0.096));   // eyebrows
-        head.add(box(0.018, 0.018, 0.01, 0x2a1a0e, sx * 0.04, 0.012, 0.097));  // eyes
-        const ear = box(0.05, 0.075, 0.02, DOG.black, sx * 0.05, 0.095, -0.01);
-        ear.rotation.set(0.35, 0, -sx * 0.3);                               // tips folded forward
-        head.add(ear);
-    }
-    const leg = (parent, x, y, z, parts) => {
-        const p = new THREE.Group();
-        p.position.set(x, y, z);
-        for (const m of parts) p.add(m);
-        parent.add(p);
-        return p;
-    };
-    const fl = [-1, 1].map(sx => leg(body, sx * 0.065, 0.36 - HIP.y, 0.24 - HIP.z, [
-        box(0.055, 0.34, 0.06, DOG.white, 0, -0.17, 0), box(0.06, 0.03, 0.08, DOG.white, 0, -0.335, 0.012)]));
-    const hl = [-1, 1].map(sx => leg(root, sx * 0.07, 0.36, -0.16, [
-        box(0.075, 0.17, 0.11, DOG.black, 0, -0.06, 0), box(0.05, 0.24, 0.05, DOG.white, 0, -0.22, -0.01),
-        box(0.06, 0.03, 0.08, DOG.white, 0, -0.345, 0.0)]));
-    const tail = leg(body, 0, 0.45 - HIP.y, -0.22 - HIP.z, [
-        box(0.07, 0.07, 0.3, DOG.black, 0, 0, -0.15), box(0.078, 0.078, 0.07, DOG.white, 0, 0, -0.32)]);
-    root.userData = { body, head, fl, hl, tail };
-    root.visible = false;
-    return root;
-}
-
 function heartGeometry() {
     const s = new THREE.Shape();
     s.moveTo(0, -0.5);
@@ -245,18 +152,14 @@ export class Celebration {
             f.lookAt(u.hug.x + (this.at.x - u.hug.x) * 4, f.position.y, u.hug.z + (this.at.z - u.hug.z) * 4);
             if (k < 1) {
                 const ph = t * 15 + i;
-                u.legL.rotation.x = Math.sin(ph) * 0.8;
-                u.legR.rotation.x = -Math.sin(ph) * 0.8;
-                u.armL.rotation.set(-Math.sin(ph) * 0.9, 0, 0);
-                u.armR.rotation.set(Math.sin(ph) * 0.9, 0, 0);
+                runPose(f, ph);
+                f.rotateX(0.12);                                      // leaning into the run
                 f.position.y += Math.abs(Math.sin(ph)) * 0.08;
                 if (k > 0) this.hooks.spray?.(f.position, 1);
             } else {
                 // Arms wrapped around him, one heel kicked up.
-                u.legL.rotation.x = 0;
-                u.legR.rotation.x = 0.6 + Math.sin(t * 5 + i) * 0.15;     // foot popped up behind
-                u.armL.rotation.set(-1.1, 0, 0.5);
-                u.armR.rotation.set(-1.1, 0, -0.5);
+                hugPose(f, t, i);
+                f.rotateX(0.07);
                 f.position.y += Math.abs(Math.sin(t * 5 + i)) * 0.03;
             }
         });
