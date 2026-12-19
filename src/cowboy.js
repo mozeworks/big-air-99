@@ -1,5 +1,5 @@
 // Tex, the halfpipe announcer: a rounded cowboy to match the rider, with a
-// western shirt (B 13), leather vest, big buckle, handlebar mustache, aviators, a big
+// western shirt (a B made of a 1 and a 3), leather vest, big buckle, handlebar mustache, aviators, a big
 // hat and long hair (a wig: there's nothing under it).
 //
 // buildCowboy() -> Group facing +Z, feet at y = 0. userData: body (above the
@@ -62,14 +62,19 @@ function trunkTexture() {
         for (const y of [0.13, 0.43]) {
             g.beginPath(); g.arc(X(0), Y(y), 9, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#8a8a8a'; g.lineWidth = 3; g.stroke();
         }
-        // B 13, big across the front.
+        // A big B made of a 1 and a 3 pushed together.
         g.save();
         g.translate(X(0), Y(0.278));
-        g.font = '900 100px "Arial Black", Arial, sans-serif';
-        g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-        g.scale(214 / g.measureText('B 13').width, 2.35);       // the paint is stretched wide going round him
-        g.lineWidth = 12; g.strokeStyle = '#1a1a1a'; g.strokeText('B 13', 0, 4);
-        g.fillStyle = '#fff'; g.fillText('B 13', 0, 4);
+        g.scale(2, 3.5);                                     // the paint is stretched wide going round him
+        g.lineJoin = 'round';
+        const one = new Path2D('M-17 -32 V32 H-31 V-19 L-38 -16 V-25 L-29 -32 Z');
+        const three = new Path2D('M-14.5 -25.5 H7 A12 12 0 0 1 7 -1.5 H-12 M7 -1.5 H9 A13.5 13.5 0 0 1 9 25.5 H-14.5');
+        g.strokeStyle = '#1a1a1a';
+        g.lineWidth = 8; g.stroke(one);
+        g.lineWidth = 21; g.stroke(three);
+        g.fillStyle = g.strokeStyle = '#fff';
+        g.fill(one);
+        g.lineWidth = 13; g.stroke(three);
         g.restore();
     });
 }
