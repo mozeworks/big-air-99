@@ -1136,8 +1136,9 @@ export class Player {
     }
 
     loseGrapple() {
-        // Knocked away from the bear.
-        this.vel.addScaledVector(this.grapple.dir, -4).y += 2;
+        // Swatted off his feet: backwards, away from the bear, and down.
+        this.knock = this.grapple.dir.clone().negate();
+        this.vel.copy(this.knock).multiplyScalar(6);
         this.grapple = null;
         this.startCrash('bear', 9 + Math.random() * 3);
     }
@@ -1185,6 +1186,10 @@ export class Player {
         const gloveOdds = type === 'bear' ? 0.6 : k * 0.35;
         if (Math.random() < gloveOdds) fling('lGlove', 'left glove', 3, 4, 14);
         if (Math.random() < gloveOdds) fling('rGlove', 'right glove', 3, 4, 14);
+        if (type === 'bear') {
+            fling('board', 'board (swatted out of his hands)', 1, 2, 5);
+            return lost;
+        }
         const bigHit = energy >= 14 && ['flat', 'casedeck', 'tree', 'flip'].includes(type);
         if (bigHit && Math.random() < 0.55) {
             this.debris.spawnSnapped(gear.board, this.vel.clone().multiplyScalar(0.6));
@@ -1198,8 +1203,11 @@ export class Player {
 
     // `result`: injuries already worked out (a landing that broke something).
     startCrash(type, energy, result = null) {
-        // Lost a bear fight with the board in his hands: back on his feet for the tumble.
-        const rp = this.rider.pose;
+        // Lost a bear fight with the board in his hands: he falls from where
+        // his feet are, not from where the board is.
+        const rp = this.rider.pose, knock = this.knock;
+        this.knock = null;
+        const feet = knock && [rp.lFoot, rp.rFoot].map(f => this.rider.rig.localToWorld(new THREE.Vector3(...f)));
         rp.free = 0; rp.lGrab = rp.rGrab = 0;
         this.state = 'crashed';
         if (this.butter) { this.yaw += this.butter.spin; this.butter = null; }
@@ -1218,7 +1226,7 @@ export class Player {
         // Go limp: hand the body over to the ragdoll, carrying the spin it had.
         const omega = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(this.flipVel * 0.7);
         omega.y += this.spinVel * 0.7;
-        this.ragdoll.start(this.rider, this.pos, this.vel, omega);
+        this.ragdoll.start(this.rider, this.pos, this.vel, omega, knock && { dir: knock, feet });
         this.rider.root.quaternion.identity();
         this.rider.flail = 0;
         this.events.onCrash?.(this, type, energy);

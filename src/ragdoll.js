@@ -30,6 +30,8 @@ const CONSTRAINTS = [
     [HL, FL, 0.28, MIN], [HR, FR, 0.28, MIN], [HL, FR, 0.28, MIN], [HR, FL, 0.28, MIN],
 ];
 
+const TOPPLE_TIME = 0.6;   // seconds from a knock to flat on his back
+
 const v3 = () => new THREE.Vector3();
 
 export class Ragdoll {
@@ -47,8 +49,9 @@ export class Ragdoll {
 
     // Seed the particles from wherever the rig's joints are right now, so
     // there's no pop at the moment of impact. `omega` is the body's angular
-    // velocity (world), `vel` its linear velocity.
-    start(rider, pos, vel, omega) {
+    // velocity (world), `vel` its linear velocity. `knock` { dir, feet }: hit
+    // while standing off the board, so he goes over in `dir` from his feet.
+    start(rider, pos, vel, omega, knock = null) {
         rider.root.updateMatrixWorld(true);
         const { parts, board } = rider;
         const rigW = v => rider.rig.localToWorld(v);
@@ -57,6 +60,7 @@ export class Ragdoll {
         rigW(P[SL].copy(parts.lUpper.position)); rigW(P[SR].copy(parts.rUpper.position));
         rigW(P[HD].copy(rider.head.position));
         board.localToWorld(P[FL].set(0, FOOT_UP, -STANCE)); board.localToWorld(P[FR].set(0, FOOT_UP, STANCE));
+        if (knock) { P[FL].copy(knock.feet[0]); P[FR].copy(knock.feet[1]); }
         rigW(P[AL].copy(rider.lGlove.position)); rigW(P[AR].copy(rider.rGlove.position));
         const c = this._a.set(0, 0, 0);
         for (const q of P) c.add(q);
@@ -65,12 +69,15 @@ export class Ragdoll {
             const r = this._b.subVectors(P[i], c);
             const v = this._d.copy(omega).cross(r);
             // A kick of chaos so no two wipeouts look alike; the extremities get the most.
-            const k = i >= FL ? 2.6 : 1.2;
+            const k = (i >= FL ? 2.6 : 1.2) * (knock ? 0.3 : 1);
             v.x += (Math.random() - 0.5) * k; v.y += (Math.random() - 0.3) * k; v.z += (Math.random() - 0.5) * k;
             this.prev[i].copy(P[i]).addScaledVector(v, -1 / 120);  // verlet-style: prev = p - v*dt (one substep)
             this.contact[i] = false;
         }
         this.offY = c.y - pos.y;
+        this.topple = knock ? TOPPLE_TIME : 0;
+        this.knockDir = knock?.dir;
+        if (knock) this.stood = P.map(q => q.clone().sub(pos));      // how he stood when it hit him
         this.lastPos = (this.lastPos || v3()).copy(pos);
         this.lastVel = (this.lastVel || v3()).copy(vel);
         this.active = true;
@@ -89,6 +96,9 @@ export class Ragdoll {
         const d = this._a.subVectors(pos, this.lastPos);
         const dv = this._b.subVectors(vel, this.lastVel);
         this.lastPos.copy(pos); this.lastVel.copy(vel);
+        // Knocked over, he always drops under his own weight, even where the
+        // slope falls away behind him.
+        if (this.knockDir) { d.y = dv.y = 0; grounded = true; }
         for (let i = 0; i < N; i++) {
             P[i].add(d); Q[i].add(d);
             // Free limbs keep their old velocity: seen from the body they swing the other way.
@@ -96,6 +106,7 @@ export class Ragdoll {
             Q[i].addScaledVector(dv, w * h);
         }
         for (let s = 0; s < SUB; s++) this._substep(h, groundAt, grounded ? g : 0);
+        if (this.knockDir) { this._topple(dt, groundAt, pos); return; }
         // Keep the torso with the body: limbs are free, but the whole figure
         // can't wander off from where the slide says the rider is.
         const c = this._a.set(0, 0, 0);
@@ -105,6 +116,32 @@ export class Ragdoll {
         const fx = (pos.x - c.x) * k, fz = (pos.z - c.z) * k;
         const fy = grounded ? 0 : (pos.y + this.offY - c.y) * k;
         for (let i = 0; i < N; i++) { P[i].x += fx; P[i].z += fz; P[i].y += fy; Q[i].x += fx; Q[i].z += fz; Q[i].y += fy; }
+    }
+
+    // Knocked over backwards: steered, so he always goes over his heels and
+    // lands flat on his back along the slope behind him. Only the arms are
+    // free; once he's down the rest goes loose too, but he stays laid out.
+    _topple(dt, groundAt, pos) {
+        const P = this.p, Q = this.prev, dir = this.knockDir;
+        this.topple = Math.max(0, this.topple - dt);
+        const u = 1 - this.topple / TOPPLE_TIME;
+        const drop = groundAt(pos.x + dir.x * 1.3, pos.z + dir.z * 1.3) - groundAt(pos.x, pos.z);
+        const slope = Math.max(-1.1, Math.min(1.1, Math.atan2(drop, 1.3)));
+        const th = Math.pow(u, 1.7) * (Math.PI / 2 - slope), cos = Math.cos(th), sin = Math.sin(th);
+        const hop = 0.2 * 4 * u * (1 - u);                                  // off his feet as he goes
+        const was = this._b, to = this._c;
+        for (let i = 0; i < N; i++) {
+            const r = this.stood[i], a = r.x * dir.x + r.z * dir.z;         // a: how far back of his feet
+            const back = a * cos + r.y * sin - a;
+            to.set(pos.x + r.x + dir.x * back, pos.y + hop + r.y * cos - a * sin, pos.z + r.z + dir.z * back);
+            to.y = Math.max(to.y, groundAt(to.x, to.z) + RADIUS[i]);
+            was.copy(P[i]);
+            const down = u >= 1;
+            P[i].lerp(to, i >= AL ? (down ? 0 : 0.15) : down ? (i >= FL ? 0.15 : 0.3) : 1);
+            if (i < AL && !down) Q[i].copy(P[i]);
+            else Q[i].add(P[i]).sub(was);
+            if (down) Q[i].lerp(P[i], 0.12);
+        }
     }
 
     _substep(h, groundAt, g) {
