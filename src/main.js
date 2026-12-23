@@ -10,6 +10,7 @@ import { Rescue } from './rescue.js';
 import { Celebration } from './celebrate.js';
 import { Announcer } from './announcer.js';
 import { Herd } from './deer.js';
+import { Owl } from './owl.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Blizzard, Weather, BLIZZARD_CHANCE } from './blizzard.js';
 import { Sound } from './audio.js';
@@ -313,7 +314,7 @@ function game() {
             sound.patrol();
             player.reset();
             course.barrels.reset();
-            herd.reset();
+            herd.reset(); owl?.reset(params.has('owl'));
             rollWeather();
             blood.clear();
             replay.frames.length = 0;
@@ -396,6 +397,12 @@ function game() {
     });
     herd.onBolt = () => sound.deer();
     herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
+    // The snowy owl, on the powder run. ?owl: straight away, and again and again.
+    const owl = IS_POWDER ? new Owl(scene, {
+        groundAt: heightAt, treeNear: course.treeNear, sound,
+        puff: at => powder.emit(at, { x: 0, y: 1.4, z: -2 }, 3, 1.6, 1.0, 0.5),
+    }) : null;
+    owl?.reset(params.has('owl'));
     // A rare one. ?avalanche: one every run. Never by surprise in demos and films.
     const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
     const avalanche = new Avalanche(scene, heightAt);
@@ -417,7 +424,7 @@ function game() {
         avalanche.reset(blizzard.at !== null ? 0 : avalancheOdds);
     }
     rollWeather();
-    window.__game = { player, body, cam, course, sound, blood, herd, avalanche, blizzard, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
+    window.__game = { player, body, cam, course, sound, blood, herd, owl, avalanche, blizzard, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -547,7 +554,7 @@ function game() {
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
-        herd.reset();
+        herd.reset(); owl?.reset(params.has('owl'));
         rollWeather();
         blood.clear();
         replay.frames.length = 0;
@@ -1186,6 +1193,7 @@ function game() {
             blood: blood.snapshot(),
             barrels: course.barrels.snapshot(),
             deer: herd.snapshot(),
+            owl: owl?.snapshot(),
             slide: avalanche.snapshot(),
             riderVisible: r.root.visible,
         });
@@ -1243,6 +1251,7 @@ function game() {
         blood.showAt(t, a.blood);
         course.barrels.restore(a.barrels);
         herd.restore(a.deer);
+        owl?.restore(a.owl);
         avalanche.restore(a.slide);
         r.root.visible = a.riderVisible;
     }
@@ -1540,6 +1549,8 @@ function game() {
             return;
         }
         herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
+        owl?.update(dt, player, !panelOpen() && !player.finished && !avalanche.active && !blizzard.active && !player.bearing
+            && player.s < FINISH_S - 110 && (player.state === 'ride' || player.state === 'air'));
         stepAvalanche(dt);
         stepBlizzard(dt);
         if (blizzard.camping) {

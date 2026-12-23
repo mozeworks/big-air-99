@@ -12,6 +12,8 @@
     &regular                                 regular stance (default goofy)
     &hold=0..1                               0 = Grab pose, 1 = Tweak pose
     &view=34|front|back|nose|tail|top|under
+    &bind=1|2                                close up on the front or back binding
+    &bare                                    board, bindings and nothing else
   Drag to orbit, wheel to zoom, keys 1-7 jump to the views, Space plays the
   grab -> tweak -> grab loop. Sliders change the pose live (the end of the
   grab the hold slider is nearer to). "Save to game" writes every changed
@@ -61,7 +63,7 @@ summary{cursor:pointer;font-weight:bold;padding:3px 0}
 
   <label class="k">View <span class="hint">(keys 1–7, drag to orbit)</span></label>
   <div class="row" id="views"></div>
-  <div class="row"><button id="grid">Grid</button><button id="slow">Slow spin</button><button id="hand">Zoom on grab hand (H)</button></div>
+  <div class="row"><button id="grid">Grid</button><button id="slow">Slow spin</button><button id="hand">Zoom on grab hand (H)</button><button id="bind">Zoom on binding (B)</button><button id="bare">Hide rider</button></div>
 
   <label class="k">Edit <span id="editing"></span></label>
   <div class="hint">Sliders change whichever end the hold slider is nearer to.</div>
@@ -171,6 +173,9 @@ const st = {
 const BODY_T = new THREE.Vector3(0, 1.05, 0), target = BODY_T.clone();
 let handZoom = q.has('hand'), bodyDist = st.dist;
 if (handZoom) st.dist = 1.3;
+// Close-up on a binding: 0 off, 1 front foot, 2 back foot.
+let bindZoom = Number(q.get('bind')) || 0, bare = q.has('bare');
+if (bindZoom) { handZoom = false; st.dist = 1.3; }
 const camGoal = { az: 0, el: 0.18 };
 
 // Views. The rider faces +X in regular and -X in goofy (the rig is
@@ -237,7 +242,31 @@ function syncPlay() { $('play').textContent = st.play ? '❚❚ Pause' : '▶ Pl
 $('play').onclick = () => { st.play = !st.play; st.playT = Math.asin(st.hold * 2 - 1) / 1.2; syncPlay(); };
 $('grid').onclick = () => { gridOn = !gridOn; $('grid').classList.toggle('on', gridOn); setView(view); };
 $('grid').classList.add('on');
+function showBind() {
+    $('bind').classList.toggle('on', bindZoom > 0);
+    $('bind').textContent = ['Zoom on binding (B)', 'Front binding (B)', 'Back binding (B)'][bindZoom];
+}
+function cycleBind() {
+    if (handZoom) toggleHand();
+    if (!bindZoom) bodyDist = st.dist;
+    bindZoom = (bindZoom + 1) % 3;
+    st.dist = bindZoom ? 1.3 : bodyDist;
+    showBind();
+}
+$('bind').onclick = cycleBind;
+showBind();
+// Everything but the board and what's bolted to it.
+const hidden = [];
+function setBare(on) {
+    bare = on;
+    for (const o of hidden.splice(0)) o.visible = true;
+    if (on) for (const o of rider.rig.children) if (o !== rider.board && o.visible) { o.visible = false; hidden.push(o); }
+    $('bare').classList.toggle('on', on);
+    $('bare').textContent = on ? 'Show rider' : 'Hide rider';
+}
+$('bare').onclick = () => setBare(!bare);
 function toggleHand() {
+    if (bindZoom) { bindZoom = 0; st.dist = bodyDist; showBind(); }
     handZoom = !handZoom;
     if (handZoom) { bodyDist = st.dist; st.dist = 1.3; } else st.dist = bodyDist;
     $('hand').classList.toggle('on', handZoom);
@@ -346,12 +375,13 @@ renderer.domElement.addEventListener('pointermove', e => {
     for (const b of $('views').children) b.classList.remove('on');
 });
 renderer.domElement.addEventListener('pointerup', () => drag = null);
-renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); st.dist = THREE.MathUtils.clamp(st.dist * Math.exp(e.deltaY * 0.001), 1.4, 12); }, { passive: false });
+renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); st.dist = THREE.MathUtils.clamp(st.dist * Math.exp(e.deltaY * 0.001), 0.5, 12); }, { passive: false });
 addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const i = Number(e.key) - 1;
     if (VIEWS[i]) setView(VIEWS[i][0]);
     if (e.code === 'KeyH') toggleHand();
+    if (e.code === 'KeyB') cycleBind();
     if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
 });
 
@@ -386,6 +416,7 @@ refreshStance();
 setView(view, true);
 buildSliders();
 storeUnsaved();
+if (bare) setBare(true);
 if (restored) status(`Brought back ${restored} unsaved change${restored > 1 ? 's' : ''} from last time. Save to game to keep them, Reset to drop them.`);
 const tgt = clonePose(POSES.ride);
 const clock = new THREE.Clock(), _gw = new THREE.Vector3();
@@ -402,12 +433,13 @@ renderer.setAnimationLoop(() => {
     blendPose(tgt, POSES[a], POSES[b], st.hold);
     rider.pose = clonePose(tgt);
     rider.update(t);
+    if (bare) for (const h of rider.highbacks) h.userData.wear(false);   // the whole highback, not just what shows under the cuff
     if (st.slowSpin && !drag) { camGoal.az += dt * 0.35; }
     const k = 1 - Math.exp(-dt * 8);
     st.az += (camGoal.az - st.az) * k;
     st.el += (camGoal.el - st.el) * k;
     // Follow the grabbing glove (whichever hand is on the board), or the body.
-    const goal = handZoom ? (tgt.rGrab >= tgt.lGrab ? rider.rGlove : rider.lGlove).getWorldPosition(_gw) : BODY_T;
+    const goal = bindZoom ? rider.highbacks[bindZoom - 1].getWorldPosition(_gw).setY(_gw.y + (bare ? 0.09 : 0.04)) : handZoom ? (tgt.rGrab >= tgt.lGrab ? rider.rGlove : rider.lGlove).getWorldPosition(_gw) : BODY_T;
     target.lerp(goal, k);
     const c = Math.cos(st.el);
     camera.position.set(target.x + st.dist * c * Math.sin(st.az), target.y + st.dist * Math.sin(st.el), target.z + st.dist * c * Math.cos(st.az));

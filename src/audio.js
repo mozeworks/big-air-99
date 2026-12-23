@@ -192,8 +192,8 @@ export class Sound {
 
     // A sound from foley.js. at: seconds from now; rate: speed and pitch;
     // pan -1..1; low: muffled above this many Hz;
-    // from: seconds to skip. Returns its gain node.
-    foley(name, gain, { at = 0, rate = 1, pan = 0, low = 0, from = 0 } = {}) {
+    // from: seconds to skip; echo: off the mountain. Returns its gain node.
+    foley(name, gain, { at = 0, rate = 1, pan = 0, low = 0, from = 0, echo = false } = {}) {
         if (!this.ctx) return null;
         const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
         // Any take but the last one.
@@ -205,7 +205,7 @@ export class Sound {
         let out = src.connect(g);
         if (low) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; f.Q.value = 0.5; out = out.connect(f); }
         if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; out = out.connect(p); }
-        out.connect(this.master);
+        out.connect(echo ? this.hill() : this.master);
         src.start(this.now + at, from);
         return g;
     }
@@ -417,29 +417,29 @@ export class Sound {
         const t = this.now + 0.03, c = Math.min(4, Math.max(0, combo - 1)), j = 0.92 + Math.random() * 0.16;
         if (points < 700) {
             this.air(t, 0.07, 0.4, 'bandpass', 1900 * j, 700, 1.1);
-            this.weight(t, 78 * j, 0.16, 0.35);
+            this.weight(t, 78 * j, 0.14, 0.14);
             this.crackle(t + 0.01, 0.14, 6, 0.3);
             if (c > 1) this.fans(t + 0.12, 0.7, c - 1);
         } else if (points < 2500) {
             this.air(t, 0.16, 0.22, 'bandpass', 500, 2600, 0.9, 0.13);
             const at = t + 0.14;
-            this.weight(at, 54 * j, 0.42, 0.75);
-            this.air(at, 0.2, 0.6, 'lowpass', 1500 * j, 240);
-            this.air(at + 0.02, 0.55, 0.16, 'bandpass', 3200, 1100, 0.7, 0.05);
-            this.crackle(at, 0.38, 16, 0.36);
+            this.weight(at, 62 * j, 0.28, 0.24);
+            this.air(at, 0.2, 0.42, 'lowpass', 1700 * j, 420);
+            this.air(at + 0.02, 0.55, 0.26, 'bandpass', 3200, 1100, 0.7, 0.05);
+            this.crackle(at, 0.38, 20, 0.5);
             for (let i = 1; i <= Math.ceil(c / 2); i++) {              // the hill answering
-                this.weight(at + i * 0.27, (54 - i * 5) * j, 0.36, 0.34 / i);
+                this.weight(at + i * 0.27, (54 - i * 5) * j, 0.26, 0.12 / i);
                 this.air(at + i * 0.27, 0.22, 0.2 / i, 'lowpass', 700 / i, 160);
             }
             if (c) this.fans(at + 0.18, 0.7 + c * 0.25, c);
         } else {
             this.air(t, 0.36, 0.34, 'bandpass', 300, 3400, 0.9, 0.33);
             const at = t + 0.35;
-            this.weight(at, 41 * j, 0.95, 0.85);
-            this.air(at, 0.34, 0.7, 'lowpass', 1900, 150);
-            this.air(at + 0.03, 1.2, 0.2, 'bandpass', 2800, 600, 0.6, 0.08);
-            this.crackle(at, 0.7, 30, 0.36);
-            this.crowd(at + 0.12, 2.6, 0.15);
+            this.weight(at, 52 * j, 0.5, 0.3);
+            this.air(at, 0.34, 0.48, 'lowpass', 2100, 380);
+            this.air(at + 0.03, 1.2, 0.32, 'bandpass', 2800, 600, 0.6, 0.08);
+            this.crackle(at, 0.7, 34, 0.5);
+            this.crowd(at + 0.12, 2.6, 0.19);
         }
     }
 
@@ -765,6 +765,16 @@ export class Sound {
     // A snowball hitting someone's jacket and falling apart.
     splat() {
         this.foley('snowball', 0.75);
+    }
+
+    // The snowy owl. k 0..1 is how close: the scream right over you, or the
+    // last of it from off in the trees.
+    owl(k = 1, pan = 0) {
+        this.foley('owl', 0.1 + k * 0.24, { echo: true, pan, rate: 0.94 + Math.random() * 0.1, low: k < 0.6 ? 3200 : 0 });
+    }
+
+    wings() {
+        this.foley('wings', 0.5);
     }
 
     // The dog: n barks, never evenly spaced, never the same one twice.

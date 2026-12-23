@@ -169,7 +169,7 @@ export const FOLEY = {
     }],
     // Flat and right: one deep, short "fmp", edges biting, snow settling.
     stomp: [0.75, 4, x => {
-        x.thump(0, 135, 58, 0.17, 0.62); whump(x, 0, 1.9, 0.2, 950);
+        x.thump(0, 140, 75, 0.13, 0.3); whump(x, 0, 1.9, 0.2, 950);
         x.knock(0.001, DECK, 0.42, 0.0016);
         x.knock(0.019, DECK, 0.2, 0.0016);                       // the other end, a hair later
         x.cracks(0, 0.13, 300, 1.3);
@@ -263,6 +263,28 @@ export const FOLEY = {
         });
         x.drive(1.8); x.thump(0, 190, 120, 0.06, 0.25);
         x.wind(d, 0.12, t => 0.03 * Math.sin(Math.PI * clamp01(t / 0.12)), () => 1500, 0.9);
+    }],
+    // The snowy owl's scream: up like a blade, held, and torn off down the
+    // valley. Two voices a hair apart (birds have two), shredded by breath.
+    owl: [1.9, 3, x => {
+        const p = x.range(0.95, 1.06), D = 1.7, f = curve([[0, 1150 * p], [0.09, 2750 * p], [0.3, 2950 * p], [0.75, 2480 * p], [1.25, 1900 * p], [D, 1250 * p]]);
+        let a = 0, b = 0, w = 0, s = 0;
+        for (let i = 0; i < D * x.sr; i++) {
+            const t = i / x.sr, on = Math.min(1, t / 0.025) * (1 - smooth((t - 0.7) / 1.0)) * (0.8 + 0.2 * Math.sin(t * TAU * 6));
+            w += (x.white() - w) * 0.06; s += (x.white() - s) * 0.004;
+            const rasp = 0.35 + 0.65 * smooth((t - 0.2) / 0.6), hz = f(t) * (1 + w * 0.35 * rasp + s * 0.5);
+            a += TAU * hz / x.sr; b += TAU * hz * 0.742 / x.sr;
+            const tear = 1 - 0.55 * rasp * (0.5 + 0.5 * Math.sin(t * TAU * 71 + 3 * s));
+            x.d[i] += on * tear * (Math.sin(a) + 0.5 * Math.sin(b) + 0.36 * Math.sin(2 * a) + 0.2 * Math.sin(a + b) + 0.12 * Math.sin(3 * a));
+        }
+        x.wind(0, D, t => 0.9 * Math.min(1, t / 0.02) * (1 - smooth((t - 0.6) / 1.0)), t => f(t) * 1.25, 2.2);
+        x.drive(1.5);
+    }],
+    // It going over: the air folding round big wings, then two slow beats.
+    wings: [1.7, 2, x => {
+        x.wind(0, 0.8, t => 0.9 * Math.exp(-(((t - 0.34) / 0.14) ** 2)), t => 950 - 700 * smooth(t / 0.7), 1.1);
+        x.wind(0, 0.8, t => 0.3 * Math.exp(-(((t - 0.3) / 0.1) ** 2)), t => 2600 - 1700 * smooth(t / 0.6), 0.8);
+        for (const [at, g] of [[0.75, 0.55], [1.15, 0.35]]) x.wind(at, 0.4, t => g * Math.sin(Math.PI * clamp01(t / 0.3)) ** 2, t => 330 + 260 * Math.sin(Math.PI * clamp01(t / 0.3)), 1.2);
     }],
     // A whitetail blowing: air blasted out of the nose, then gone in bounds.
     deer: [2.1, 3, x => {

@@ -59,7 +59,15 @@ const turning = t => 0.55 * Math.sin(t * 2.2);
 
 const log = { secs: 3, start: s => s.railOn(true), fn: s => s.update(rider('rail', { rail: { speed: 12, balance: 0, r: { log: true } } }), {}), end: s => s.railOff(true) };
 const LIST = [
-    ['Reworked from your notes', true, [
+    ['New: less bass, and an owl', true, [
+        ['Landing a good trick', 'Same sound, less bass', s => { s.land(7, 'clean'); s.trick(1700, 1); }],
+        ['Landing a huge trick', 'Same sound, less bass', s => { s.land(10, 'clean'); s.trick(5000, 3); }],
+    ]],
+    ['The snowy owl', false, [
+        ['Owl screams over you', 'Deep Powder', s => { s.owl(1); }],
+        ['Owl swooping past', 'The scream, the wings, then a last cry from the trees', s => { s.owl(1); setTimeout(() => s.ctx.state !== 'closed' && s.wings(), 500); setTimeout(() => s.ctx.state !== 'closed' && s.owl(0.35, 0.6), 4400); }],
+    ]],
+    ['Board snapping, done', null, [
         ['Board snapping', 'Stress building, then one quick, final snap', s => s.snap()],
         ['Board snapping in a crash', 'How the game plays it: the hit and the break together', s => { s.crash('tree', 0.8, false); s.snap(true); }],
     ]],
