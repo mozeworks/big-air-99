@@ -330,7 +330,7 @@ function game() {
             cam.shake = 1;
             breakCombo();
             boost *= 0.5;
-            crashLine = type === 'bear' ? pickBearLine() : type === 'pond' ? { head: pick(POND_HEADS), quip: pick(POND_QUIPS) } : null;
+            crashLine = type === 'bear' ? pickBearLine() : type === 'pond' ? { head: pick(POND_HEADS), quip: pick(POND_QUIPS) } : type === 'punched' ? { head: pick(PUNCH_HEADS), quip: pick(PUNCH_QUIPS) } : null;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
         },
@@ -436,11 +436,16 @@ function game() {
     owl?.reset(params.has('owl'));
     // The other riders in the warehouse.
     const KOS = ['Lights Out', 'Haymaker', 'Right in the Goggles', 'One-Two', 'Knuckle Sandwich', 'Good Night'];
+    let time0 = 0, lastShout = -9;
+    function wholeCrew() {
+        runScore += 3000;
+        toast('KNOCKED DOWN THE WHOLE CREW +3,000');
+    }
     const crew = IS_WAREHOUSE ? new Crew(scene, {
-        groundAt: heightAt, normalAt,
+        groundAt: heightAt, normalAt, rails: course.rails,
         spray: (at, v, n) => { spray.emit(at, { x: v.x * 0.5, y: 0.9, z: v.z * 0.5 }, n, 1.8, 1.3); if (Math.random() < 0.3) powder.emit(at, { x: v.x * 0.4, y: 0.6, z: v.z * 0.4 }, 1, 1, 0.8, 0.5); },
-        onHit(c, how, down) {
-            const all = down === crew.list.length;
+        onHit(c, how, down, first) {
+            const all = first && down === crew.list.length;
             sound.punch(how === 'crash' ? 0.6 : 1);
             tmp.copy(c.pos).y += 1.3;
             spray.emit(tmp, { x: c.vel.x * 0.4, y: 1.6, z: c.vel.z * 0.4 }, 26, 3, 2);
@@ -451,15 +456,36 @@ function game() {
                 showTrick(score({ name: 'Excuse Me', points: 100 }), 'rail');
             } else {
                 timeScale = 0.16;                       // the punch hangs for a beat
-                const name = how === 'flying' ? 'Flying Punch' : how === 'rail' ? 'Rail Punch' : KOS[c.i % KOS.length];
-                const t = score({ name, points: how === 'punch' ? 500 : 1000 });
+                const name = how === 'flying' ? 'Flying Punch' : how === 'rail' ? 'Rail Punch' : how === 'counter' ? 'Beat Him To It' : how === 'again' ? 'Stay Down' : KOS[c.i % KOS.length];
+                const t = score({ name, points: how === 'punch' ? 500 : how === 'counter' ? 1500 : 1000 });
                 sound.trick(t.points, combo.mult);
                 showTrick(t, 'rail');
             }
-            if (all) {
-                runScore += 3000;
-                toast('KNOCKED OUT THE WHOLE CREW +3,000');
-            }
+            if (all) wholeCrew();
+        },
+        onMad(c) {
+            if (time0 - lastShout > 1.2) sound.hey();
+            lastShout = time0;
+            toast(c.hits ? 'HE GOT UP. HE IS NOT HAPPY.' : 'HIS MATE SAW THAT');
+        },
+        onSwing() { sound.swing(); },
+        onTag(c, floored) {
+            sound.punch(1);
+            tmp.copy(player.pos).y += 1.4;
+            spray.emit(tmp, { x: player.vel.x * 0.5, y: 1.6, z: player.vel.z * 0.5 }, 30, 3, 2);
+            cam.shake = Math.max(cam.shake, 0.8);
+            if (floored) return;            // the crash has its own say
+            breakCombo();
+            showTrick({ name: 'Ow', points: 0 }, 'rail');
+            toast('ONE MORE OF THOSE AND YOU ARE DOWN', true);
+        },
+        // Swung at you, missed, and fell over.
+        onDodge(c, down, first) {
+            sound.punch(0.35);
+            const t = score({ name: 'Swing And A Miss', points: 750 });
+            sound.trick(t.points, combo.mult);
+            showTrick(t, 'rail');
+            if (first && down === crew.list.length) wholeCrew();
         },
     }) : null;
     player.crew = crew;
@@ -699,6 +725,13 @@ function game() {
         'You found the bottom. Nobody asked you to.',
     ];
     const pick = a => a[Math.floor(Math.random() * a.length)];
+    const PUNCH_HEADS = ['KNOCKED OUT', 'LIGHTS OUT', 'DOWN FOR THE COUNT', 'YOU STARTED IT'];
+    const PUNCH_QUIPS = [
+        'The sign did say no punching.',
+        'He asked if you were OK. Then he laughed.',
+        'Hold SPACE next time. Ducking is free.',
+        'Turns out they have arms too.',
+    ];
     let crashLine = null;
     function pickBearLine() {
         return { head: pick(BEAR_HEADS), quip: pick(BEAR_QUIPS) };
@@ -1147,20 +1180,27 @@ function game() {
     // The view back up the hill while it's chasing you, in a mirror at the top.
     const mirrorCam = new THREE.PerspectiveCamera(46, 3, 0.1, 3000);
     function drawMirror() {
-        const on = avalanche.active && !avalanche.caught && !player.finished && player.state !== 'crashed';
+        const after = !player.finished && player.state !== 'crashed' ? crew?.chaser(player) : null;
+        const on = !!after || avalanche.active && !avalanche.caught && !player.finished && player.state !== 'crashed';
         $('mirror').classList.toggle('show', on);
         if (!on) return;
         const w = Math.round(Math.min(360, innerWidth * 0.4)), h = Math.round(w / 3), x = Math.round((innerWidth - w) / 2), top = 18;
         $('mirror').style.width = `${w + 8}px`;
         $('mirror').style.height = `${h + 8}px`;
-        $('mirror-gap').textContent = `AVALANCHE ${Math.max(0, Math.round(player.s - avalanche.front))} m`;
+        $('mirror-gap').textContent = after ? `BEHIND YOU ${Math.round(after.gap)} m` : `AVALANCHE ${Math.max(0, Math.round(player.s - avalanche.front))} m`;
         const p = player.pos, z = -avalanche.front;
         mirrorCam.position.set(p.x, p.y + 2.4, p.z + 1);
         mirrorCam.lookAt(p.x * 0.6, heightAt(p.x * 0.6, z) + 5, z);
+        mirrorCam.fov = after ? 24 : 46;
+        mirrorCam.far = after ? 80 : 3000;
+        mirrorCam.updateProjectionMatrix();
+        if (after) mirrorCam.lookAt(after.who.pos.x, after.who.pos.y + 1.2, after.who.pos.z);
         renderer.setScissorTest(true);
         renderer.setScissor(x, innerHeight - top - h, w, h);
         renderer.setViewport(x, innerHeight - top - h, w, h);
+        renderer.shadowMap.autoUpdate = false;       // the ones just drawn will do
         renderer.render(scene, mirrorCam);
+        renderer.shadowMap.autoUpdate = true;
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, innerWidth, innerHeight);
     }
@@ -1223,7 +1263,8 @@ function game() {
     // ?demo=wall the quarter pipe, ?demo=slow swims.
     function parkLine(p) {
         const s = p.s, right = demoMode === 'right';
-        if (crew.target(p)?.pos.distanceTo(p.pos) < 2.6) p.punch();
+        if (crew.threat && demoMode !== 'punched') input.jump = true;
+        if (demoMode !== 'punched' || p.s < 140) if (!crew.threat && crew.target(p)?.pos.distanceTo(p.pos) < 2.6) p.punch();
         if (p.state === 'air') {
             input[demoGrab] = p.bigAir && p.airTime > 0.15 && (p.vel.y > 0 || p.heightAboveGround / -p.vel.y > 0.55);
             return;
@@ -1234,7 +1275,13 @@ function game() {
         else if (demoMode === 'wall' && s > 142 && s < 192) x = s < 168 ? -17 : 4;
         else if (s > 142 && s < 190) x = -2;
         else if (s > 190 && s < 206) x = -1;
-        else if (s >= 206 && s < 232) x = -1;
+        else if (s >= 206 && s < 236) x = p.pos.x < -1 ? -6 : 4;       // missed it: keep off it
+        // Someone just ahead, and nothing to line up for: go past his elbow.
+        if (s > 88 && s < 270 && !(s > 176 && s < 236)) {
+            const c = crew.list.find(o => o.state === 'ride' && !o.mad && -o.pos.z > s && -o.pos.z < s + 22 && Math.abs(o.pos.x - p.pos.x) < 7);
+            if (c) x = c.pos.x + (p.pos.x < c.pos.x ? -1.5 : 1.5);
+            if (s > 142 && s < 192 && Math.abs(x) < 2) x = p.pos.x < 0 ? -2 : 2;      // not the mailboxes
+        }
         const aim = wrapYaw(p.yaw) - Math.max(-0.5, Math.min(0.5, (p.pos.x - x) * 0.11));
         if (aim > 0.03) input.right = true; else if (aim < -0.03) input.left = true;
         if (s < 40 || s > 262) input.up = true;
@@ -1662,6 +1709,7 @@ function game() {
             render();
             return;
         }
+        time0 = time;
         crew?.update(dt, player, !panelOpen() && !celebration.active);
         course.hall?.pond.update(dt);
         herd?.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
@@ -1805,7 +1853,15 @@ function game() {
         }
         $('balance').classList.toggle('show', player.state === 'rail');
         $('oob').classList.toggle('show', player.offTrail && !player.bearing && player.state !== 'crashed');
-        if (player.state === 'rail') $('balance-dot').style.left = `${50 + player.rail.balance * 50}%`;
+        if (player.state === 'rail') {
+            // The key that brings him back lights up, and it all goes red near the edge.
+            const b = player.rail.balance;
+            $('balance-dot').style.left = `${50 + Math.max(-1, Math.min(1, b)) * 50}%`;
+            $('bal-a').classList.toggle('on', b > 0.12);
+            $('bal-d').classList.toggle('on', b < -0.12);
+            $('balance').classList.toggle('bad', Math.abs(b) > 0.55);
+        }
+        $('duck').classList.toggle('show', !!crew?.threat && !player.ducking && player.state !== 'crashed');
         $('slowmo').classList.toggle('show', timeScale < 0.8);
         // Stalled: count down to ski patrol hiking you back up.
         const stuck = player.stuckLeft;

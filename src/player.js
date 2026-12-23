@@ -7,6 +7,7 @@ import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS,
 import { Bear } from './bear.js';
 import { Debris } from './debris.js';
 import { POSES, GRABS, clonePose, blendPose, flipEnds, Rider, BOARD_HALF_LEN } from './rider.js';
+import { throwPunch } from './punch.js';
 import { Ragdoll } from './ragdoll.js';
 import { readyPose, mountPose, fightPose, hikePose, mountSpin, DROP_INS, DROP_IN_KINDS, dropInTurn, dropInSpeed } from './offboard.js';
 
@@ -185,6 +186,7 @@ export class Player {
         this.butterLock = false;
         this.skim = null;
         this.punchT = 9;
+        this.tags = 0;              // punches taken this run
         (this.endOff ||= new THREE.Vector3()).set(0, 0, 0);
         this.bearing = false;
         this.grapple = null;
@@ -903,27 +905,32 @@ export class Player {
         this.events.onPunch?.(this);
     }
 
-    // The arm: cocked, thrown at whoever's there, and back.
+    // The arm: thrown at whoever's there, or at nothing.
     punchPose(root, rider) {
-        const t = this.punchT / PUNCH_TIME;
-        if (t >= 1) return;
+        if (this.punchT >= PUNCH_TIME) return;
         const at = this._c;
         if (this.punchAt) at.copy(this.punchAt.pos).setY(this.punchAt.pos.y + 1.35);
         else this.forward(at).multiplyScalar(2).add(this.pos).setY(this.pos.y + 1.4);
-        root.updateMatrixWorld();
-        rider.rig.worldToLocal(at);
-        const side = at.z < 0 ? 'l' : 'r', p = rider.pose, z = side === 'l' ? -0.2 : 0.2;
-        const from = this._b.set(p.hip[0] + 0.05, p.hip[1] + 0.48, p.hip[2] + z);
-        at.sub(from).normalize();
-        const out = t < 0.16 ? -0.35 * t / 0.16 : t < 0.42 ? 1 : 1 - (t - 0.42) / 0.58;
-        const k = t < 0.42 ? 1 : 1 - ease01((t - 0.42) / 0.58), hand = p[side + 'Hand'], reach = 0.2 + 0.46 * Math.max(-0.4, out);
-        hand[0] += (from.x + at.x * reach - hand[0]) * k;
-        hand[1] += (from.y + at.y * reach - hand[1]) * k;
-        hand[2] += (from.z + at.z * reach - hand[2]) * k;
-        p[side + 'Grab'] = 0;
-        p.twist += (side === 'l' ? 1 : -1) * 0.35 * Math.max(0, out) * k * 0.3;
-        // Snap: past the springs that smooth everything else he does.
-        for (let i = 0; i < 3; i++) rider._shown[side + 'Hand'][i] = hand[i];
+        throwPunch(rider, root, at, this.punchT / PUNCH_TIME);
+    }
+
+    // Down low, or up over it: a punch goes past him.
+    get ducking() {
+        return this.state === 'air' ? this.heightAboveGround > 0.5 : this.charge > 0.12;
+    }
+
+    // One of the crew caught him. The first in a run rocks him; the next puts
+    // him down. `side`: which way it knocks him (+ is toward +x).
+    takePunch(side) {
+        if (this.tags++) {
+            this.vel.x += side * 3;
+            this.startCrash('punched', this.speed * 0.4 + 4);
+            return true;
+        }
+        this.wobble = 1;
+        if (this.state === 'rail') this.rail.balVel += side * 1.1;
+        else { this.vel.multiplyScalar(0.65); this.vel.x += side * 2.2; }
+        return false;
     }
 
     // ------------------------------------------------------------ rail
@@ -943,7 +950,14 @@ export class Player {
         const lateral = Math.hypot(this.pos.x - on.x, this.pos.z - on.z);
         const dy = this.pos.y - on.y;
         // Generous catch when coming down onto it, like SSX's rail magnet.
-        if (this.state === 'air' && lateral < 0.6 && dy > -0.25 && dy < 1.2 && this.vel.y < 0.5) this.startRail(r, t);
+        // A bent one swings away from you, and the ramp up to it still has you
+        // rising, so it reaches further.
+        const [wide, rising] = r.path ? [1, 3] : [0.6, 0.5];
+        if (this.state === 'air' && lateral < wide && dy > -0.25 && dy < 1.2 && this.vel.y < rising) {
+            const from = this.pos.clone();
+            this.startRail(r, t);
+            this.endOff.subVectors(from, this.pos);      // slides across onto it
+        }
         // Riding into it at snow level takes your legs out.
         else if (this.state === 'ride' && lateral < (r.log ? 0.6 : 0.3) && dy < -0.25 && dy > -1.2) this.startCrash(r.log ? 'log' : 'rail', this.speed * 0.6 + 3);
     }
@@ -1012,8 +1026,13 @@ export class Player {
         railAt(r, rail.t, this.pos);
         this.vel.copy(rail.dir).multiplyScalar(rail.speed);
 
-        if (input.jump) this.charge = Math.min(1, this.charge + h / 0.45);
-        else if (this.charge > 0) {
+        if (input.jump) {
+            this.charge = Math.min(1, this.charge + h / 0.45);
+            if (this.crew?.threat) rail.ducked = true;
+        } else if (this.charge > 0 && rail.ducked) {       // that was a duck, not an ollie: stay on
+            this.charge = 0;
+            rail.ducked = false;
+        } else if (this.charge > 0) {
             this.vel.y += (POP_MIN + POP_RANGE * this.charge) * eff.pop;
             this.popPower = this.charge;
             this.charge = 0;
@@ -1559,9 +1578,9 @@ export class Player {
             const dir = this.rail.dir;
             const railUp = this._a.copy(UP).addScaledVector(dir, -dir.y).normalize();
             root.quaternion.setFromUnitVectors(UP, railUp).multiply(yawQ)
-                .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.rail.balance * 0.45))
+                .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.rail.balance * -0.45))
                 .multiply(new THREE.Quaternion().setFromAxisAngle(UP, flip));
-            root.position.copy(this.pos);
+            root.position.copy(this.pos).add(this.endOff.multiplyScalar(Math.exp(-9 * dt)));
             blendPose(target, POSES.slide, POSES.crouch, this.charge);
             rider.blendTo(target, 12, dt);
             this.punchPose(root, rider);

@@ -79,8 +79,17 @@ export const MAILBOXES = [
     [326, -5, 'post'], [326, 5, 'post'],
 ];
 
-// Other people: [s, x, how far they wander across].
-export const CREW_SPOTS = [[74, 0.5, 2], [126, -8, 3], [156, 5, 3.5], [180, -3.5, 3], [214, 6, 1.5], [262, 7, 3]];
+// Other people: [s, x, how far they wander across, what they're here to hit].
+// A number is a rail (its place in PARK_RAILS); a pair is a jump, [lip, x].
+const JUMP1 = [106, 0], JUMP2 = [246, 0];
+export const CREW_SPOTS = [
+    [50, 3.5, 1, [1, JUMP1, 4, JUMP2]],
+    [88, 1.5, 1, [JUMP1, 2, JUMP2]],
+    [126, -8, 3, [4, JUMP2]],
+    [156, 5, 3.5, [3]],
+    [187, -3, 1.5, [2, JUMP2]],
+    [227, 4, 1, [JUMP2]],
+];
 export const CREW_STOP = 284;        // they all pull up short of the pond
 
 // The pond: rounded, and deepest in the middle.
