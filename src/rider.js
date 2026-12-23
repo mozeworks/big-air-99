@@ -2,7 +2,7 @@ import * as THREE from 'three';
 // The body is built from chunky SSX-style parts (src/riderparts/); this file
 // owns the rig, the poses and the motion.
 import { buildTorso } from './riderparts/torso.js';
-import { buildBinding } from './riderparts/binding.js';
+import { buildBinding, mirrorBindings } from './riderparts/binding.js';
 import { buildArm } from './riderparts/arms.js';
 import { buildLeg, placeLeg } from './riderparts/legs.js';
 import { buildHead } from './riderparts/head.js';
@@ -343,6 +343,37 @@ function topTexture() {
     g.fillStyle = '#ffffff'; g.fillText('MOSELEY', 0, 0);
     g.restore();
 
+    // AIR across the tail, read with the nose up: tall white letters on a
+    // rough black block, two pulls of ink that didn't quite line up.
+    // Drawn in metres from its middle, x across the board, y down to the tail.
+    g.save();
+    g.translate((BOARD_HALF_LEN + 0.598) * px, H / 2);
+    g.rotate(-Math.PI / 2);
+    g.scale(px, px);
+    g.fillStyle = COLS.black;
+    const block = (x0, y0, x1, y1, rough) => {
+        const edge = (ax, ay, bx, by, n) => {
+            for (let i = 0; i < n; i++) {
+                const k = i / n, r = (rnd() - 0.5) * rough;
+                g.lineTo(ax + (bx - ax) * k + (ay === by ? 0 : r), ay + (by - ay) * k + (ay === by ? r : 0));
+            }
+        };
+        g.beginPath(); g.moveTo(x0, y0);
+        edge(x0, y0, x1, y0, 14); edge(x1, y0, x1, y1, 26); edge(x1, y1, x0, y1, 14); edge(x0, y1, x0, y0, 26);
+        g.fill();
+    };
+    block(-0.098, -0.116, 0.092, 0.122, 0.003);
+    block(-0.076, -0.132, 0.112, 0.092, 0.007);
+    for (let i = 0; i < 26; i++) {                                  // dry brush dragging off one side
+        const y = -0.12 + rnd() * 0.2, l = 0.006 + rnd() * 0.02;
+        g.fillRect(0.106, y, l, 0.0012 + rnd() * 0.0035);
+    }
+    g.font = '900 200px Impact, "Arial Black", sans-serif';
+    g.textBaseline = 'alphabetic';
+    const m = g.measureText('AIR'), tall = m.actualBoundingBoxAscent;
+    g.scale(0.158 / m.width, 0.2 / tall);
+    g.fillStyle = '#f7f5ee'; g.fillText('AIR', 0, tall / 2);
+    g.restore();
 
     const tex = new THREE.CanvasTexture(c);
     tex.anisotropy = 8;
@@ -728,7 +759,7 @@ export class Rider {
         // boots sit, so they line up with the feet.
         this.highbacks = [];
         for (const z of [-STANCE, STANCE]) {
-            const { group, highback } = buildBinding(COLORS);
+            const { group, highback } = buildBinding(COLORS, z < 0 ? -1 : 1);
             group.position.set(0.02 + ANKLE_X, 0.09 + BIND_LIFT[z < 0 ? 0 : 1], z);
             group.rotation.y = z < 0 ? FRONT_ANGLE : BACK_ANGLE;
             this.board.add(group);
@@ -1025,6 +1056,7 @@ export class Rider {
             t.repeat.y = goofy ? -1 : 1;
             t.offset.y = goofy ? 1 : 0;
         }
+        mirrorBindings(goofy);
         // Same for the printed goggle strap and the beanie tag.
         for (const gear of [this.gear?.goggles, this.gear?.beanie]) {
             for (const t of gear?.userData.lettering || []) {
@@ -1193,16 +1225,17 @@ export class Rider {
             placeLeg(thigh, j, knee);
             placeLeg(shin, knee, jEnd);
             kneeCap.position.copy(knee);
-            // Highback leans forward with the shin so it stays up the back of
-            // the calf, tucked inside the pants cuff.
+            // The highback stands in its heel cup at a set forward lean and
+            // gives only a little as the shin comes back against it.
             const hb = this.highbacks[sideZ < 0 ? 0 : 1];
-            let lean = 0.3;
+            let lean = 0.15;
             if (p.free < 0.5) {
                 tmp.subVectors(knee, jEnd).applyQuaternion(this._q.copy(this.board.quaternion).invert())
                     .applyAxisAngle(UP, -by);
-                lean = THREE.MathUtils.clamp(Math.atan2(tmp.x, tmp.y) - 0.04, 0.15, 1.1);
+                lean = THREE.MathUtils.clamp(Math.atan2(tmp.x, tmp.y) * 0.4, 0.06, 0.17);
             }
             hb.rotation.z = -lean;
+            hb.userData.wear(!(p.free > 0.02));
         }
 
         // Head.

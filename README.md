@@ -117,6 +117,8 @@ Trees, and the sides of stumps and logs, don't move.
 - `src/fans.js` / `src/dog.js` / `src/cowboy.js` — the fans, the border collie
   and Tex the announcer (what they do is in `src/celebrate.js` and
   `src/announcer.js`).
+- `src/owl.js` — the snowy owl that swoops over the rider in Deep Powder.
+  Add `?owl` to see it straight away.
 - `src/rider.js` — articulated rider; poses + two-bone IK for arms and legs.
 - `src/player.js` — physics, carving, ollie, spins, grabs, landing evaluation.
 - `src/injury.js` — injury model and persistence.
