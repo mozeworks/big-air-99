@@ -60,8 +60,13 @@ Level 4 is an indoor park: bent rails that rise and fall, two jumps, quarter
 pipes down both walls, and a pond across the bottom. Hit the pond above about
 45 km/h and keep the brakes off, or you sink. Drop onto a mailbox to bonk it;
 ride into one on a post and the box comes off, but the big blue ones stop you
-dead. Six other riders skid about in the way: **E** throws a punch at whoever is
-in reach. It scores more in the air or on a rail.
+dead. Six other riders are in the way, hitting the rails and jumps and not always
+making it. **E** throws a punch at whoever is in reach; it scores more in the air
+or on a rail. The first time you floor someone he gets up and comes after you,
+and some of his friends join in (red **!** over the head, and a mirror while
+they're behind you). They wind up before they swing: hold **Space** to duck, jump,
+steer away, or hit first. One punch rocks you and costs you the combo, a second
+puts you down. `/?level=warehouse&demo=punched` shows it happening.
 
 ## Controls
 
