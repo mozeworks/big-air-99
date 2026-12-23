@@ -138,6 +138,10 @@ Trees, and the sides of stumps and logs, don't move.
   `src/announcer.js`).
 - `src/owl.js` — the snowy owl that swoops over the rider in Deep Powder.
   Add `?owl` to see it straight away.
+- `src/pace.js` / `src/warmup.js` / `src/foleyworker.js` — keeping it smooth:
+  even frame timing (and less sharpness on machines that need it) / drawing
+  everything once while loading / working out the sounds off the main thread.
+  `tools/perf.js` measures frame times; how to use it is at the top of the file.
 - `src/rider.js` — articulated rider; poses + two-bone IK for arms and legs.
 - `src/player.js` — physics, carving, ollie, spins, grabs, landing evaluation.
 - `src/injury.js` — injury model and persistence.

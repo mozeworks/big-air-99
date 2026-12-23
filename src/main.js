@@ -12,6 +12,8 @@ import { Announcer } from './announcer.js';
 import { Herd } from './deer.js';
 import { Owl } from './owl.js';
 import { Crew } from './crew.js';
+import { Pace } from './pace.js';
+import { warmUp } from './warmup.js';
 import { HALL_FOG } from './warehousebuild.js';
 import { railX } from './rails.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
@@ -151,6 +153,7 @@ function game() {
 
     const sound = new Sound();
     // Audio may only start after the player interacts with the page.
+    sound.prepare();
     for (const ev of ['keydown', 'pointerdown']) addEventListener(ev, () => sound.unlock());
     const events = {
         onTakeoff(p) {
@@ -1198,9 +1201,7 @@ function game() {
         renderer.setScissorTest(true);
         renderer.setScissor(x, innerHeight - top - h, w, h);
         renderer.setViewport(x, innerHeight - top - h, w, h);
-        renderer.shadowMap.autoUpdate = false;       // the ones just drawn will do
         renderer.render(scene, mirrorCam);
-        renderer.shadowMap.autoUpdate = true;
         renderer.setScissorTest(false);
         renderer.setViewport(0, 0, innerWidth, innerHeight);
     }
@@ -1572,34 +1573,35 @@ function game() {
     }, true);
 
     // -------------------------------------------------------- loop
-    const clock = new THREE.Clock();
     let timeScale = 1;
     let time = 0;
     // One frame of the game. `real` is the frame's wall-clock length.
     // ?film stops the live loop so tools can step frames at a fixed rate
     // (window.__game.frame) and record them, e.g. for video clips.
     const film = params.has('film');
-    // Below about 40 fps for two seconds running? Give up some sharpness:
-    // first resolution and shadow detail, then resolution again.
-    let slow = 0, cuts = 0;
-    function watchSpeed(delta) {
-        if (cuts >= 2 || delta > 0.25) return;       // (a long gap is a hidden tab, not a slow one)
-        slow = delta > 1 / 40 ? slow + delta : Math.max(0, slow - delta * 2);
-        if (slow < 2) return;
-        slow = 0;
-        maxRatio = [1, 0.7][cuts++];
-        light.setSize(2048);
+    // A machine that can't keep up gives up some sharpness, a step at a time:
+    // [pixels per point, shadow detail].
+    const CUTS = [[1.5, 4096], [1, 2048], [0.7, 2048]].filter(([r, s]) => r < devicePixelRatio || s < light.size);
+    const quality = cuts => {
+        const [ratio, shadows] = cuts ? CUTS[cuts - 1] : [2, 4096];
+        maxRatio = ratio;
+        if (shadows !== light.size) light.setSize(shadows);
         applyResolution();
-    }
+    };
+    const pace = new Pace({ steps: CUTS.length, onCut: n => quality(n + 1), onUndo: quality });
+    window.__game.pace = pace;
     window.__game.frame = real => frame(real);
     window.__game.camera = camera;
     window.__game.rescue = rescue;
     window.__game.celebration = celebration;
-    renderer.setAnimationLoop(() => {
-        const delta = clock.getDelta(), real = Math.min(delta, 1 / 20);
+    light.tag(scene);
+    trails.queue.push([0, 0, 0, 1, 0.3, 0]);       // a track no deeper than untouched snow
+    trails.flush(renderer);
+    warmUp(renderer, scene, camera);
+    renderer.setAnimationLoop(t => {
         if (film) return;
-        frame(real);
-        watchSpeed(delta);
+        const delta = pace.tick(t);
+        if (delta !== null) frame(Math.min(delta, 1 / 20));
     });
     // The board cuts a groove while it's on the snow: a thin line on a clean
     // carve, a wide smear when it skids sideways or brakes, deeper in powder.
