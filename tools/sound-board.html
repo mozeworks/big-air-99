@@ -62,6 +62,13 @@ const log = { secs: 3, start: s => s.railOn(true), fn: s => s.update(rider('rail
 const later = (s, ms, fn) => setTimeout(() => s.ctx.state !== 'closed' && fn(), ms);
 const swoop = (s, name) => { s.owl(1, 0, name); later(s, 500, () => s.wings()); later(s, 4400, () => s.owl(0.35, 0.6, name)); };
 const LIST = [
+    ['New for the warehouse', false, [
+        ['Punch', 'The swing, then it lands', s => { s.swing(); later(s, 60, () => s.punch()); }],
+        ['Pond skim', 'Board hissing across the water', s => s.skim()],
+        ['Pond splash', 'Too slow: in you go', s => s.splash()],
+        ['Mailbox', 'Bonking it, or knocking it off its post', s => s.mail(1)],
+        ['Crash pad', 'Riding into the padded walls', s => s.pad(1)],
+    ]],
     ['The snowy owl, done: it takes turns', null, [
         ['Owl 3: real snowy owl', 'Every second flight. Two deep hoots, like the real bird', s => swoop(s, 'owl')],
         ['Owl 4: movie eagle', 'The flights between. The wild cry films use, pitched lower for a bigger bird', s => swoop(s, 'owlHawk')],

@@ -32,7 +32,7 @@ const FRONT_ANGLE = 27 * Math.PI / 180, BACK_ANGLE = 12 * Math.PI / 180;
 // sits a little toward the heel edge to centre the boot across the board.
 const ANKLE_X = -0.048;
 
-const COLORS = {
+const COLORWAY = {
     jacket: 0xb8432b, panel: 0x8a8f99, stripe: 0xc9d6a6, stripeEdge: 0x15161a, pants: 0x5f6e3a, glove: 0x111111,
     skin: 0xe0b48f, hair: 0x5b3a1f, hairDark: 0x3f2814, beanie: 0x3c4431, goggle: 0xf2e019, board: 0xf3f1ea,
     boardGraphic: 0x1c1c1c, boardBase: 0x111214, binding: 0x222428, boot: 0x2b2d33,
@@ -739,7 +739,10 @@ function solveIK(a, target, l1, l2, poleDir, outJoint, outEnd) {
 }
 
 export class Rider {
-    constructor() {
+    // look: other colours than his (the crew in the warehouse), and `deck` for a
+    // plain board instead of the printed one.
+    constructor(look = null) {
+        const COLORS = look ? { ...COLORWAY, ...look } : COLORWAY;
         this.root = new THREE.Group();
         // Everything hangs off `rig` so the whole rider can be mirrored for
         // a goofy stance (right foot forward) without touching the poses.
@@ -749,10 +752,12 @@ export class Rider {
 
         // Board + bindings + boots: rigid group that the pose moves around.
         this.board = new THREE.Group();
-        this.baseTexRegular = this.baseTex = baseTexture();
-        this.baseTexGoofy = goofyBaseTexture(this.baseTex);
-        this.topTex = topTexture();
-        const deck = new THREE.Mesh(boardGeometry(), [new THREE.MeshLambertMaterial({ map: this.topTex }), new THREE.MeshLambertMaterial({ map: this.baseTex })]);
+        if (!look) {
+            this.baseTexRegular = this.baseTex = baseTexture();
+            this.baseTexGoofy = goofyBaseTexture(this.baseTex);
+            this.topTex = topTexture();
+        }
+        const deck = new THREE.Mesh(boardGeometry(), look ? [mat(look.deck), mat(0x1a1c20)] : [new THREE.MeshLambertMaterial({ map: this.topTex }), new THREE.MeshLambertMaterial({ map: this.baseTex })]);
         this.board.add(deck);
         this.deck = deck;
         // Bindings, built in the boot's frame and placed exactly where the

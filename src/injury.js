@@ -24,6 +24,8 @@ const CRASH_TYPES = {
     stump: { label: 'Rode into a stump', parts: { leg: 3, knee: 3, ankle: 2, wrist: 2, ribs: 1 } },
     casedeck: { label: 'Cased the deck', parts: { ankle: 3, knee: 2, back: 2, ribs: 1, wrist: 1 } },
     flip: { label: 'Under-rotated the flip — landed on your head', parts: { head: 4, back: 3.5, shoulder: 2, wrist: 1.5 } },
+    mailbox: { label: 'Rode into a mailbox', parts: { leg: 3, knee: 3, ribs: 2, wrist: 2, shoulder: 1 } },
+    pond: { label: 'Sank in the pond', parts: { ribs: 1 } },
     bear: { label: 'Mauled by a bear off trail', parts: { ribs: 3, shoulder: 3, back: 1, leg: 0.7, head: 1 } },
     barrel: { label: 'Clipped a barrel', parts: { knee: 3, ankle: 2.5, wrist: 2, shoulder: 1.5, ribs: 1, head: 1 } },
     log: { label: 'Rode into a log', parts: { leg: 3, knee: 3, ankle: 2, wrist: 2, ribs: 1 } },

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { IS_PIPE, IS_POWDER } from './level.js';
+import { IS_PIPE, IS_POWDER, IS_WAREHOUSE } from './level.js';
+import { pondDepth, POND, EDGE_X, BACK_S, FRONT_S } from './warehouse.js';
+import { railAt, railDir, railNear, railX } from './rails.js';
 import { qpHeight } from './profile.js';
 import { heightAt, LIP_S, KNUCKLE_S, S_MAX, FINISH_S, FEATURES, CLIFF_X, BOUNDS, COURSE_HALF_WIDTH, QP, inQuarterPipe, wallAt, TUBE, tubeFloor, inTubePipe, groundAt, groundNormal } from './course.js';
 import { Bear } from './bear.js';
@@ -16,6 +18,9 @@ const DRAG = 0.0036, DRAG_TUCK = 0.0024, DRAG_BRAKE = 0.007;
 const POWDER_DRAG = IS_POWDER ? 2.3 : 1, PLANE_DRAG = IS_POWDER ? 1.8 : 1;
 // 0 wallowing in deep snow, 1 up on top of it and skimming (speed in m/s).
 export const planing = v => { const t = Math.max(0, Math.min(1, (v - 3) / 6)); return t * t * (3 - 2 * t); };
+// The pond: water drags harder the faster he goes; under SINK_SPEED he goes in.
+const WATER_DRAG = 0.012, WATER_HOLD = 1.2, SINK_SPEED = 5.5, SUNK = 0.55;
+const PUNCH_TIME = 0.42;   // seconds, wind-up to follow-through
 const BOOST_ACC = 4;   // m/s² while boosting (the meter is run by main.js)
 
 // Hang time: off a big jump the rider travels the same arc, just slower
@@ -178,6 +183,8 @@ export class Player {
         this.layout = 0;
         this.butter = null;
         this.butterLock = false;
+        this.skim = null;
+        this.punchT = 9;
         (this.endOff ||= new THREE.Vector3()).set(0, 0, 0);
         this.bearing = false;
         this.grapple = null;
@@ -228,6 +235,8 @@ export class Player {
     update(dt, input, time) {
         const eff = this.body.effects;
         this.course.barrels.update(dt);
+        this.course.mail?.update(dt);
+        this.punchT += dt;
         this._prev.copy(this.pos);
         if (this.bear.fleeing) this.bear.stepFlee(dt, heightAt);
         if (this.bear.dying) this.bear.stepDie(dt, heightAt);
@@ -286,6 +295,9 @@ export class Player {
             this.railCooldown = Math.max(0, this.railCooldown - dt);
             if (this.state === 'ride' || this.state === 'air') this.checkBarrels();
             if (this.state === 'ride' || this.state === 'air') this.checkStumps();
+            if (IS_WAREHOUSE && this.state !== 'crashed') this.checkMail();
+            if (IS_WAREHOUSE && this.state !== 'crashed') this.hallWalls();
+            if (this.skim && !this.onWater) this.endSkim();
             if (this.state !== 'crashed') this.checkTrees();
             if (this.state !== 'crashed') this.checkBounds(dt);
             if (this.state === 'ride' && this.s > FINISH_S && !this.finished && !this.bearing) {
@@ -339,6 +351,7 @@ export class Player {
             const decel = (mu * G * n.y + drag * (POWDER_DRAG + (PLANE_DRAG - POWDER_DRAG) * planing(speed)) * speed * speed) * h;
             v.multiplyScalar(Math.max(0, speed - decel) / speed);
         }
+        if (IS_WAREHOUSE && this.stepPond(h, input)) return;
         // Skating at the start deck.
         if (input.up && speed < 5) v.addScaledVector(this.forward(this._a), 2.5 * h);
         // Halfpipe pump: coming down a wall the rider drives the board into
@@ -813,6 +826,106 @@ export class Player {
         }
     }
 
+    // ------------------------------------------------------------ warehouse
+
+    get onWater() { return IS_WAREHOUSE && pondDepth(this.pos.x, this.s) > 0.03; }
+
+    // Skimming the pond. True if he's just gone under.
+    stepPond(h, input) {
+        if (!this.onWater) return false;
+        const v = this.vel, sp = v.length();
+        if (!this.skim) {
+            this.skim = { dist: 0, from: sp, butter: false };
+            this.events.onSkimStart?.(this);
+        }
+        const k = this.skim;
+        k.dist += sp * h;
+        k.butter ||= !!this.butter?.held;
+        // Digging an edge in, or braking, is asking for it.
+        const dig = (input.down ? 2.2 : 0) + Math.min(1, Math.abs(this.lean) / 0.45) * 1.4;
+        v.multiplyScalar(Math.max(0, sp - (WATER_HOLD + WATER_DRAG * sp * sp + dig) * h) / Math.max(sp, 1e-3));
+        if (sp > SINK_SPEED) return false;
+        this.skim = null;
+        this.events.onSplash?.(this);
+        v.multiplyScalar(0.5);
+        this.startCrash('pond', 3, { label: 'Sank in the pond', injuries: [] });
+        return true;
+    }
+
+    endSkim() {
+        const k = this.skim;
+        this.skim = null;
+        if (this.state !== 'crashed' && k.dist > 9)
+            this.events.onSkim?.(this, { name: k.butter ? 'Butter Pond Skim' : 'Pond Skim', points: Math.round((700 + k.dist * 40 + (k.butter ? 600 : 0)) / 10) * 10 });
+    }
+
+    // Bounce off the crash pads.
+    hallWalls() {
+        const lim = EDGE_X - 0.15, p = this.pos, v = this.vel;
+        const s0 = BACK_S + 2, s1 = FRONT_S - 3;
+        let hit = 0;
+        if (Math.abs(p.x) > lim) { hit = Math.abs(v.x); if (v.x * p.x > 0) v.x *= -0.35; p.x = Math.sign(p.x) * lim; }
+        if (this.s < s0 || this.s > s1) { hit = Math.max(hit, Math.abs(v.z)); v.z *= -0.3; p.z = -Math.min(s1, Math.max(s0, this.s)); }
+        if (!hit) return;
+        if (this.state === 'ride') p.y = this.groundY;
+        if (hit > 1.5) { this.wobble = Math.max(this.wobble, 0.5); this.events.onPad?.(this, Math.min(1, hit / 9)); }
+    }
+
+    // Over the top of a mailbox: bonk. Into one: the box comes off its post,
+    // but the big steel ones win.
+    checkMail() {
+        const M = this.course.mail, v = this.vel;
+        for (const m of M.list) {
+            if (m.gone || m.hitT > 0 || Math.hypot(this.pos.x - m.x, this.pos.z - m.z) > m.r + 0.35 || this.pos.y > m.top + 0.1) continue;
+            const g = this.grab, spun = Math.abs(this.spinVel) > 2;
+            if (this.state === 'air' && this._prev.y > m.top - 0.4 && v.y < 2) {
+                this.pos.y = m.top + 0.1;
+                v.y = Math.max(v.y, 4);
+                M.bonk(m, v);
+                const name = g.held && g.type ? `${GRAB_NAMES[g.type]} Mailbox Bonk` : spun ? 'Spinning Mailbox Bonk' : 'Mailbox Bonk';
+                this.events.onBonk?.(this, { name, points: 400 + (g.held ? 200 : 0) + (spun ? 150 : 0) }, false);
+            } else if (m.kind === 'post') {
+                M.smash(m, v);
+                v.multiplyScalar(0.85);
+                this.wobble = Math.max(this.wobble, 0.5);
+                this.events.onBarrelSmash?.(this, { name: 'Return to Sender', points: 200 }, Math.min(1, this.speed / 15));
+            } else if (this.pos.y < m.top - 0.2) { M.bonk(m, v); this.startCrash('mailbox', this.speed * 0.6 + 3); }
+            return;
+        }
+    }
+
+    // Throw one. Whether it lands is up to the crew (crew.js).
+    punch() {
+        if (!['ride', 'air', 'rail'].includes(this.state) || this.punchT < PUNCH_TIME || this.finished) return;
+        this.punchT = 0;
+        this.punches = (this.punches || 0) + 1;
+        this.punchAt = this.crew?.target(this) ?? null;
+        this.events.onPunch?.(this);
+    }
+
+    // The arm: cocked, thrown at whoever's there, and back.
+    punchPose(root, rider) {
+        const t = this.punchT / PUNCH_TIME;
+        if (t >= 1) return;
+        const at = this._c;
+        if (this.punchAt) at.copy(this.punchAt.pos).setY(this.punchAt.pos.y + 1.35);
+        else this.forward(at).multiplyScalar(2).add(this.pos).setY(this.pos.y + 1.4);
+        root.updateMatrixWorld();
+        rider.rig.worldToLocal(at);
+        const side = at.z < 0 ? 'l' : 'r', p = rider.pose, z = side === 'l' ? -0.2 : 0.2;
+        const from = this._b.set(p.hip[0] + 0.05, p.hip[1] + 0.48, p.hip[2] + z);
+        at.sub(from).normalize();
+        const out = t < 0.16 ? -0.35 * t / 0.16 : t < 0.42 ? 1 : 1 - (t - 0.42) / 0.58;
+        const k = t < 0.42 ? 1 : 1 - ease01((t - 0.42) / 0.58), hand = p[side + 'Hand'], reach = 0.2 + 0.46 * Math.max(-0.4, out);
+        hand[0] += (from.x + at.x * reach - hand[0]) * k;
+        hand[1] += (from.y + at.y * reach - hand[1]) * k;
+        hand[2] += (from.z + at.z * reach - hand[2]) * k;
+        p[side + 'Grab'] = 0;
+        p.twist += (side === 'l' ? 1 : -1) * 0.35 * Math.max(0, out) * k * 0.3;
+        // Snap: past the springs that smooth everything else he does.
+        for (let i = 0; i < 3; i++) rider._shown[side + 'Hand'][i] = hand[i];
+    }
+
     // ------------------------------------------------------------ rail
 
     checkRail() {
@@ -824,10 +937,9 @@ export class Player {
     }
 
     checkOneRail(r) {
-        const rel = this._a.subVectors(this.pos, r.a);
-        const t = rel.dot(r.dir) / r.len;
-        if (t < 0 || t > 1) return;
-        const on = this._b.copy(r.a).addScaledVector(r.dir, t * r.len);
+        const t = railNear(r, this.pos);
+        if (t === null) return;
+        const on = railAt(r, t, this._b);
         const lateral = Math.hypot(this.pos.x - on.x, this.pos.z - on.z);
         const dy = this.pos.y - on.y;
         // Generous catch when coming down onto it, like SSX's rail magnet.
@@ -854,7 +966,8 @@ export class Player {
         }
         const trick = this.railTrick(flipOff);
         this.flip = this.flipVel = this.spinVel = 0;
-        const railYaw = Math.atan2(-r.dir.x, -r.dir.z);
+        const dir = railDir(r, t, new THREE.Vector3());
+        const railYaw = Math.atan2(-dir.x, -dir.z);
         const along = Math.abs(Math.cos(wrapAngle(this.yaw - railYaw)));
         const type = along > 0.6 ? '50-50' : 'Boardslide';
         // Snap the board straight (or square) to the rail.
@@ -862,7 +975,7 @@ export class Player {
         const options = [railYaw + offset, railYaw + offset + Math.PI];
         this.yaw = options.reduce((a, b) => Math.abs(wrapAngle(b - this.yaw)) < Math.abs(wrapAngle(a - this.yaw)) ? b : a);
         this.state = 'rail';
-        this.rail = { r, t, type, speed: Math.max(3, this.vel.dot(r.dir)), dist: 0, trick, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
+        this.rail = { r, t, dir, type, speed: Math.max(3, this.vel.dot(dir)), dist: 0, trick, balance: (Math.random() - 0.5) * 0.3, balVel: 0 };
         this.charge = 0;
         this.events.onRailStart?.(this);
     }
@@ -870,10 +983,18 @@ export class Player {
     stepRail(h, input, eff) {
         const rail = this.rail, r = rail.r;
         const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-        rail.speed += (-G * r.dir.y - 0.06 * G - DRAG * rail.speed * rail.speed) * h;
+        rail.speed += (-G * rail.dir.y - 0.06 * G - DRAG * rail.speed * rail.speed) * h;
         rail.speed = Math.max(1.5, rail.speed);
         rail.dist += rail.speed * h;
         rail.t += rail.speed * h / r.len;
+        // Round a bend the board comes with it, and it tries to throw him off the outside.
+        if (r.path) {
+            const was = Math.atan2(-rail.dir.x, -rail.dir.z);
+            railDir(r, rail.t, rail.dir);
+            const turn = wrapAngle(Math.atan2(-rail.dir.x, -rail.dir.z) - was);
+            this.yaw += turn;
+            rail.balVel += turn * 1.3;
+        }
 
         // Balance: unstable on its own, nudged by noise, corrected by ←/→.
         // Bad knees and ankles make it twitchier.
@@ -882,14 +1003,14 @@ export class Player {
         rail.balVel *= 1 - 1.8 * h;
         rail.balance += rail.balVel * h;
         if (Math.abs(rail.balance) > 1) {
-            this.vel.copy(r.dir).multiplyScalar(rail.speed);
+            this.vel.copy(rail.dir).multiplyScalar(rail.speed);
             this.vel.x += Math.sign(rail.balance) * 2;
             this.startCrash(r.log ? 'logslip' : 'rail', rail.speed * 0.5 + 4);
             return;
         }
 
-        this.pos.copy(r.a).addScaledVector(r.dir, rail.t * r.len);
-        this.vel.copy(r.dir).multiplyScalar(rail.speed);
+        railAt(r, rail.t, this.pos);
+        this.vel.copy(rail.dir).multiplyScalar(rail.speed);
 
         if (input.jump) this.charge = Math.min(1, this.charge + h / 0.45);
         else if (this.charge > 0) {
@@ -938,7 +1059,8 @@ export class Player {
     get stuckLeft() { return this.stuckT > STUCK_TIME - 5 ? Math.ceil(STUCK_TIME - this.stuckT) : 0; }
 
     getUp() {
-        const s = Math.min(S_MAX - 45, Math.max(BOUNDS.sMin + 5, this.s));
+        let s = Math.min(S_MAX - 45, Math.max(BOUNDS.sMin + 5, this.s));
+        if (this.onWater) s = POND.s + POND.hs + 1.5;            // waded out the far side
         const edge = COURSE_HALF_WIDTH - 2;
         let x = Math.min(edge, Math.max(-edge, this.pos.x));
         // Not halfway up a quarter pipe / halfpipe wall: at its foot.
@@ -950,7 +1072,7 @@ export class Player {
         // Not standing in a rail either, or just uphill of its end: beside
         // it, or pushing off takes your legs out again.
         else for (const r of this.course.rails) {
-            if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - r.a.x) < 1.3) x = r.a.x - Math.sign(r.a.x) * 1.3;
+            if (s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(x - railX(r, s)) < 1.3) x = railX(r, s) - (Math.sign(railX(r, s)) || 1) * 1.3;
         }
         if (IS_POWDER) x = this.course.clearX(x, s, edge);      // not nose to a redwood
         const beaten = this.bearsBeaten;   // same run
@@ -1263,8 +1385,11 @@ export class Player {
 
     stepCrash(dt) {
         this.crashT += dt;
-        const ground = (x, z) => groundAt(x, z, this.pos.y + 0.5);
+        const wet = this.onWater;
+        const ground = (x, z) => groundAt(x, z, this.pos.y + 0.5) - (IS_WAREHOUSE ? pondDepth(x, -z) * SUNK / POND.depth : 0);
+        if (wet) this.vel.multiplyScalar(Math.exp(-2.5 * dt));
         this.stepGear(dt);
+        if (IS_WAREHOUSE) this.hallWalls();
         const v = this.vel;
         const groundY = ground(this.pos.x, this.pos.z);
         if (this.pos.y > groundY + 0.05) {
@@ -1431,7 +1556,7 @@ export class Player {
         }
 
         if (this.state === 'rail') {
-            const dir = this.rail.r.dir;
+            const dir = this.rail.dir;
             const railUp = this._a.copy(UP).addScaledVector(dir, -dir.y).normalize();
             root.quaternion.setFromUnitVectors(UP, railUp).multiply(yawQ)
                 .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.rail.balance * 0.45))
@@ -1439,6 +1564,7 @@ export class Player {
             root.position.copy(this.pos);
             blendPose(target, POSES.slide, POSES.crouch, this.charge);
             rider.blendTo(target, 12, dt);
+            this.punchPose(root, rider);
             rider.update(time);
             return;
         }
@@ -1532,6 +1658,7 @@ export class Player {
             rider.blendTo(target, bt ? 18 : 12, dt);
             if (bt) this.setOnEnd(root, rider, bt, flip);
         }
+        if (IS_WAREHOUSE) this.punchPose(root, rider);
         rider.update(time);
     }
 }

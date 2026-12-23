@@ -23,6 +23,7 @@ browser caching, so edits show up on a normal reload.)
 | `/?demo=chute` | Takes the chute instead of the cliff |
 | `/?demo=late` | Holds the grab into the landing |
 | `/?level=pipe` · `/?level=powder` | The halfpipe / deep powder in the redwoods (`&demo` works on powder too) |
+| `/?level=warehouse` | The indoor park. `&demo` rides it; `&demo=right` takes the other rail, `wall` the quarter pipe, `slow` sinks in the pond |
 | `/?avalanche` | Sets off an avalanche every run (normally about 1 run in 25) |
 | `/?pose=methodTweak` | Turntable of a rider pose (`ride`, `tuck`, `air`, `flipTuck`, `slide`, `crash`, or a grab name — `method`, `indy`, `tail`, `shifty` — to animate it) |
 
@@ -52,6 +53,15 @@ getting up from a crash on a flat or in a dip) and make no progress downhill
 for 8 seconds, they hike you back up to the top.
 
 Every so often (30-90 s apart) a snow flurry blows through for 4-8 seconds. `/?flurry` starts one right away.
+
+## The warehouse
+
+Level 4 is an indoor park: bent rails that rise and fall, two jumps, quarter
+pipes down both walls, and a pond across the bottom. Hit the pond above about
+45 km/h and keep the brakes off, or you sink. Drop onto a mailbox to bonk it;
+ride into one on a post and the box comes off, but the big blue ones stop you
+dead. Six other riders skid about in the way: **E** throws a punch at whoever is
+in reach. It scores more in the air or on a rail.
 
 ## Controls
 
@@ -114,6 +124,10 @@ Trees, and the sides of stumps and logs, don't move.
 - `src/snowtrails.js` — the snow's surface: corduroy, chop, sparkle, and the tracks cut into it.
 - `src/powder.js` / `src/redwoods.js` — the powder level: its shape and what
   stands where / the trees, logs, stumps and cliff rock you see.
+- `src/warehouse.js` / `src/warehousebuild.js` — the indoor park: its shape and
+  what stands where / the building, the lamps and the water.
+- `src/rails.js` — where a rail goes, straight or bent. `src/mailboxes.js`, and
+  `src/crew.js` for the other riders you can punch.
 - `src/fans.js` / `src/dog.js` / `src/cowboy.js` — the fans, the border collie
   and Tex the announcer (what they do is in `src/celebrate.js` and
   `src/announcer.js`).

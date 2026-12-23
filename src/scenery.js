@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { SKY_LOW } from './fx.js';
+import { IS_WAREHOUSE } from './level.js';
 
 // The mountain around the run: low winter sun with real shadows, snow-laden
 // pines, and the range on the horizon.
 
 // ----------------------------------------------------------------- sun
-export const SUN_DIR = new THREE.Vector3(88, 72, -84).normalize();   // ahead and to the right, low
+// Ahead and to the right, low; or the warehouse's lamps, high up.
+export const SUN_DIR = (IS_WAREHOUSE ? new THREE.Vector3(38, 92, -30) : new THREE.Vector3(88, 72, -84)).normalize();
 const REACH = 58;      // half-width (m) of the area that gets shadows
 const AHEAD = 34;      // its centre, this far down the hill from the rider
 
@@ -18,8 +20,8 @@ export class Sunlight {
     constructor(scene, renderer) {
         this.scene = scene;
         this.renderer = renderer;
-        this.hemi = new THREE.HemisphereLight(0xb4cdfb, 0xe4ecf8, 1.65);
-        this.sun = new THREE.DirectionalLight(0xffeed6, 2.45);
+        this.hemi = IS_WAREHOUSE ? new THREE.HemisphereLight(0xdfe8f5, 0xc4d2e6, 1.75) : new THREE.HemisphereLight(0xb4cdfb, 0xe4ecf8, 1.65);
+        this.sun = new THREE.DirectionalLight(IS_WAREHOUSE ? 0xfff6e6 : 0xffeed6, IS_WAREHOUSE ? 1.5 : 2.45);
         scene.add(this.hemi, this.sun, this.sun.target);
         this.sun.position.copy(SUN_DIR).multiplyScalar(150);
         const sh = this.sun.shadow, c = sh.camera;

@@ -281,6 +281,14 @@ export class Sound {
         o.start(when); o.stop(when + dur + 0.05);
     }
 
+    // The warehouse: a swing, a punch landing, water, a mailbox, a crash pad.
+    swing() { if (this.ctx) this.burst(this.now, 0.13, 0.16, 'bandpass', 700, 1.2, 2100); }
+    punch(k = 1) { this.foley('punch', 0.95 * k); this.foley('oof', 0.6, { at: 0.06, rate: 0.94 + Math.random() * 0.14 }); }
+    skim() { this.foley('skim', 0.55); }
+    splash() { this.foley('splash', 0.85); }
+    mail(k = 1) { this.foley('mail', 0.35 + 0.3 * k); }
+    pad(k = 1) { if (this.ctx) { this.burst(this.now, 0.16, 0.5 * k, 'lowpass', 520, 0.8, 140); this.tone(this.now, 0.12, 0.35 * k, 'sine', 120, 60); } }
+
     // The censor bleep — what the rider "said".
     // Flat, like the real thing on TV.
     bleep(when, dur) {

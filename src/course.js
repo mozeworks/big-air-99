@@ -6,14 +6,18 @@ import {
     QP, TOMBSTONE, DECK_RAIL, MINI, miniKickerHeight, qpHeight, inQuarterPipe, TUBE, tubeFloor, tubeTerrain, inTubePipe,
     WALLS, PIPE, wallAt, wallDepth, inHalfpipe, inDeepSnow,
 } from './profile.js';
-import { IS_BIGAIR, IS_PIPE, IS_POWDER } from './level.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER, IS_WAREHOUSE } from './level.js';
+import { parkRelief, rampLip, pondDepth, PARK_RAILS, WALL_X } from './warehouse.js';
+import { buildWarehouse } from './warehousebuild.js';
+import { buildBentRail, railX } from './rails.js';
+import { Mailboxes } from './mailboxes.js';
 import { powderRelief, plantTrees, CLIFFS, cliffEdge, cliffDrop, LOGS, STUMPS } from './powder.js';
 import { buildRedwoods, buildLogs, buildStumps, buildCliffRock } from './redwoods.js';
 import { AD_ASPECT, drawAd } from './billboard.js';
 import { buildRange, pineGeometry } from './scenery.js';
 
 const W = COURSE_HALF_WIDTH;
-const X_EXTENT = 70;
+const X_EXTENT = IS_WAREHOUSE ? WALL_X + 0.4 : 70;
 
 // Cheap deterministic value noise so the mountain looks the same every run.
 function hash(i, j) {
@@ -32,7 +36,7 @@ function noise2(x, y) {
 // and on the left a low snow berm, then the ground drops away to the valley.
 function lateral(x, s) {
     const d = Math.abs(x) - W;
-    if (d <= 0) return 0;
+    if (d <= 0 || IS_WAREHOUSE) return 0;
     const rough = noise2(x * 0.08, s * 0.05) * 2 + noise2(x * 0.25, s * 0.2) * 0.6;
     const k = Math.min(1, d / 8);
     if (IS_POWDER) return d * 0.28 + d * d * 0.008 + rough * k * 1.2;   // a wide gully: forest rising on both sides
@@ -50,6 +54,7 @@ function ledgeWeight(x) {
 export function heightAt(x, z) {
     const s = -z;
     if (IS_POWDER) return profileHeight(s) + lateral(x, s) + powderRelief(x, s, FINISH_S, noise2);
+    if (IS_WAREHOUSE) return profileHeight(s) + Math.max(qpHeight(x, s), parkRelief(x, s));
     const h = profileHeight(s) + Math.max(lateral(x, s), qpHeight(x, s)) + ledgeWeight(x) * ledgeDelta(s) + miniKickerHeight(x, s);
     return tubeTerrain(x, s, h);
 }
@@ -109,6 +114,7 @@ function buildTerrainMesh(trees) {
     }
     if (IS_BIGAIR) spans.push([TUBE.x - TUBE.R - 2.5, TUBE.x + TUBE.R + 2.5, 0.15]);
     if (IS_POWDER) spans.push([-X_EXTENT, X_EXTENT, 1]);
+    if (IS_WAREHOUSE) spans.push([-X_EXTENT, X_EXTENT, 0.3]);
     if (IS_PIPE) spans.push([-PIPE.flat - 1, PIPE.flat + 1, 0.5]);   // flat bottom
     const stepAt = x => spans.reduce((st, [a, b, k]) => (x >= a && x <= b ? Math.min(st, k) : st), 1.25);
     for (let x = -X_EXTENT; x <= X_EXTENT + 1e-6; x += stepAt(x)) xs.push(x);
@@ -126,12 +132,13 @@ function buildTerrainMesh(trees) {
             const x = xs[k];
             const i = (r * cols + k) * 3;
             const y = heightAt(x, -s);
-            pos[i] = x; pos[i + 1] = y; pos[i + 2] = -s;
+            pos[i] = x; pos[i + 1] = IS_WAREHOUSE ? y - pondDepth(x, s) : y; pos[i + 2] = -s;
 
             const d = Math.abs(x) - W;
             const qpH = qpHeight(x, s);
             const wl = qpH > 0.02 ? wallAt(x, s) : null;
             if (IS_POWDER) powderColor(c, x, s, ds, shade[r * cols + k]);
+            else if (IS_WAREHOUSE && !wl) parkColor(c, x, s);
             else if (wl && qpH >= lateral(x, s)) {
                 // Quarter pipe: smooth packed snow, a dyed coping line,
                 // and a blue-ice tombstone with an orange top.
@@ -209,6 +216,13 @@ function buildTerrainMesh(trees) {
     return mesh;
 }
 
+// The snow in the warehouse: orange lips, and a blue floor to the pond.
+function parkColor(c, x, s) {
+    c.copy(SNOW).lerp(SNOW_SHADE, Math.min(1, (1 - normalAt(x, -s).y) * 1.4));
+    if (rampLip(x, s)) c.copy(LIP_DYE);
+    if (pondDepth(x, s) > 0) c.set(0x6fb9d8);
+}
+
 const POWDER_SHADE = new THREE.Color(0x9fb4dc);
 function powderColor(c, x, s, ds, shade) {
     const n = normalAt(x, -s);
@@ -242,6 +256,7 @@ function treeShade(trees, cols, rows, ds) {
 function placeTrees() {
     if (IS_POWDER) return plantTrees(FINISH_S, BILLBOARD).map(t => ({ ...t, z: -t.s, y: heightAt(t.x, -t.s), scale: t.scale ?? t.r }));
     const trees = [];
+    if (IS_WAREHOUSE) return trees;
     let seed = 7;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let s = S_MIN + 10; s < S_MAX; s += 3.2) {
@@ -317,6 +332,15 @@ function buildSigns(scene, out) {
         [458, -1, ['BIG CLIFF', '↓ 9 M'], 9],
         [458, 1, ['EASY WAY', 'ROUND →'], 18],
         [676, -1, ['PILLOWS', 'HOP HOP HOP'], 4],
+    ] : IS_WAREHOUSE ? [
+        [20, -1, ['WAREHOUSE', 'SNOW PARK'], 7],
+        [20, 1, ['NO PUNCHING', 'OTHER RIDERS'], 7],
+        [52, 1, ['RAINBOW', 'RAIL ↓'], 10],
+        [52, -1, ['S RAIL', '↓'], 11.5],
+        [142, 1, ['QUARTER', 'PIPES →'], 10],
+        [142, -1, ['← QUARTER', 'PIPES'], 10],
+        [280, 1, ['POND!', 'SPEED OR SWIM'], 11.5],
+        [280, -1, ['POND!', 'NO BRAKES'], 11.5],
     ] : [
         [65, 1, ['RAIL →', 'OLLIE ON']],
         [138, 1, ['TUBE →', 'STAY RIGHT']],
@@ -339,7 +363,7 @@ function canvasTexture(canvas) {
 
 // The big MOSELEY ad, one per level, off to the side where you can't miss it:
 // [how far down the run, x, turned toward the run by].
-export const BILLBOARD = IS_PIPE ? [40, -25, 0.45] : IS_POWDER ? [112, -29, 0.4] : [172, -24.5, 0.4];
+export const BILLBOARD = IS_PIPE ? [40, -25, 0.45] : IS_POWDER ? [112, -29, 0.4] : IS_WAREHOUSE ? [122, -16.2, 0.5] : [172, -24.5, 0.4];
 function buildBillboard(scene, out) {
     const [s, bx, turn] = BILLBOARD, w = 10, h = w * 400 / 1024, z = -s;
     const grp = new THREE.Group();
@@ -396,8 +420,8 @@ function courseBoard(lines) {
     const post = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5).translate(0, 1.3, 0);
     const postMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
     const grp = new THREE.Group();
-    const p1 = new THREE.Mesh(post, postMat); p1.position.x = -0.9;
-    const p2 = new THREE.Mesh(post, postMat); p2.position.x = 0.9;
+    const p1 = new THREE.Mesh(post, postMat); p1.position.set(-0.9, 0, -0.07);
+    const p2 = new THREE.Mesh(post, postMat); p2.position.set(0.9, 0, -0.07);
     grp.add(board, p1, p2);
     return grp;
 }
@@ -565,7 +589,7 @@ function checkerTexture(n = 2) {
 // Finish arch across the run: checkered pillars, a FINISH banner (readable
 // from both sides), checkered flags on top and a checkered line in the snow.
 function buildFinish(scene) {
-    const z = -FINISH_S, span = IS_POWDER ? 13 : W + 0.8, height = 6;
+    const z = -FINISH_S, span = IS_POWDER || IS_WAREHOUSE ? 13 : W + 0.8, height = 6;
     const y = Math.max(heightAt(-span, z), heightAt(span, z));
     const group = new THREE.Group();
 
@@ -759,14 +783,16 @@ export function buildCourse(scene, sky) {
     const signs = [];
     if (IS_PIPE) buildPipeDressing(scene, signs);
     else { if (IS_BIGAIR) buildFlags(scene); buildSigns(scene, signs); }
-    buildBoundary(scene, signs);
+    if (!IS_WAREHOUSE) buildBoundary(scene, signs);
     buildBillboard(scene, signs);
     if (IS_PIPE) buildPipeFinish(scene); else buildFinish(scene);
     const stumps = IS_POWDER ? buildStumps(scene, STUMPS, heightAt) : [];
-    const rails = IS_PIPE ? [] : IS_POWDER ? buildLogs(scene, LOGS, heightAt) : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
+    const rails = IS_PIPE ? [] : IS_WAREHOUSE ? PARK_RAILS.map(r => buildBentRail(scene, r, heightAt)) : IS_POWDER ? buildLogs(scene, LOGS, heightAt) : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
     if (IS_BIGAIR) buildTube(scene);
-    const peaks = buildRange(sky);
+    const mail = IS_WAREHOUSE ? new Mailboxes(scene, heightAt) : null;
+    const hall = IS_WAREHOUSE ? buildWarehouse(scene, heightAt) : null;
+    const peaks = IS_WAREHOUSE ? [] : buildRange(sky);
 
     // Bucket trees by downhill distance for cheap collision checks.
     const buckets = new Map();
@@ -782,6 +808,8 @@ export function buildCourse(scene, sky) {
         rails,
         stumps,
         barrels,
+        mail,            // the mailboxes, and
+        hall,            // the building, in the warehouse
         // Is (x, z) among a tree's branches? For placing cameras.
         inBranches(x, z, margin = 0.5) {
             return trees.some(t => Math.hypot(t.x - x, t.z - z) < (t.r ? t.r * 1.2 : 1.9 * t.scale) + margin)
@@ -793,7 +821,7 @@ export function buildCourse(scene, sky) {
                 if (Math.abs(at) > edge) continue;
                 let ok = true;
                 for (let a = -1; ok && a < 14; a += 1) ok = !this.inBranches(at, -(s + a), 0.9);
-                if (ok && !rails.some(r => s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(at - r.a.x) < 2.2)) return at;
+                if (ok && !rails.some(r => s > -r.a.z - 8 && s < -r.b.z + 1 && Math.abs(at - railX(r, s)) < 2.2)) return at;
             }
             return x;
         },

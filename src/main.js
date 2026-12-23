@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SnowTrails } from './snowtrails.js';
-import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE, inDeepSnow } from './course.js';
-import { IS_BIGAIR, IS_PIPE, IS_POWDER, LEVEL, LEVELS, NEXT_LEVEL, unlocked, unlock, goToLevel, BEST_KEY } from './level.js';
+import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE, WALLS, inDeepSnow } from './course.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER, IS_WAREHOUSE, LEVEL, LEVELS, NEXT_LEVEL, unlocked, unlock, goToLevel, BEST_KEY } from './level.js';
 import { planing, Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries, BoostArcs } from './fx.js';
@@ -11,6 +11,9 @@ import { Celebration } from './celebrate.js';
 import { Announcer } from './announcer.js';
 import { Herd } from './deer.js';
 import { Owl } from './owl.js';
+import { Crew } from './crew.js';
+import { HALL_FOG } from './warehousebuild.js';
+import { railX } from './rails.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Blizzard, Weather, BLIZZARD_CHANCE } from './blizzard.js';
 import { Sound } from './audio.js';
@@ -47,6 +50,11 @@ const light = new Sunlight(scene, renderer);
 const { hemi, sun } = light;
 const sky = buildSky(scene);
 dressSky(sky);
+if (IS_WAREHOUSE) {                  // indoors: no sky, just the haze under the lamps
+    sky.visible = false;
+    scene.fog.color.setHex(HALL_FOG[0]); scene.fog.near = HALL_FOG[1]; scene.fog.far = HALL_FOG[2];
+    scene.background = scene.fog.color;
+}
 
 if (params.has('pose')) poseViewer(params.get('pose'));
 else game();
@@ -104,6 +112,7 @@ function game() {
     let boostT = -1;   // seconds since the boost kicked in, -1 when off
     const blood = new Blood(scene, heightAt, normalAt);
     const flurries = new Flurries(scene);
+    if (IS_WAREHOUSE) flurries.setEnabled(false);     // (F still runs the snow guns)
     if (params.has('flurry')) flurries.start(60);   // ?flurry: test it without waiting
     const shadow = new BlobShadow(scene);
 
@@ -166,6 +175,7 @@ function game() {
                         const cp = apex.clone().addScaledVector(right, 11 * side).addScaledVector(v, 0.25 / hv * 6);
                         // In the woods: only from where there's a clear shot of the whole jump.
                         if (IS_POWDER && !clearShot(cp, p.pos, apex)) continue;
+                        if (IS_WAREHOUSE) cp.x = Math.max(-17, Math.min(17, cp.x));
                         cp.y = Math.max(heightAt(cp.x, cp.z) + 1.6, p.takeoff.y - 3.5);
                         cam.photoPos.copy(cp);
                         cam.mode = 'photo';
@@ -218,16 +228,36 @@ function game() {
             showTrick(score({ name: rail.name, points: rail.points }), 'rail');
         },
         onBonk(p, trick, fly) {
-            sound.bonk(1, fly);
+            if (trick.name.includes('Mailbox')) sound.mail(1); else sound.bonk(1, fly);
             sound.trick(trick.points, combo.mult);
             showTrick(score(trick), 'rail');
             spray.emit(p.pos, { x: 0, y: 1.5, z: 0 }, 25, 2, 1.5);
         },
         onBarrelSmash(p, trick, k) {
-            sound.bonk(0.5 + k * 0.5, true);
+            if (IS_WAREHOUSE) sound.mail(0.6 + k); else sound.bonk(0.5 + k * 0.5, true);
             cam.shake = Math.max(cam.shake, 0.25 + k * 0.3);
             spray.emit(p.pos, { x: p.vel.x * 0.3, y: 1.5, z: p.vel.z * 0.3 }, 30, 2.5, 2);
             if (trick) showTrick(score(trick), 'rail');
+        },
+        // The warehouse: swinging at people, the pond, the crash pads.
+        onPunch() { sound.swing(); },
+        onPad(p, k) {
+            sound.pad(k);
+            cam.shake = Math.max(cam.shake, 0.15 + k * 0.3);
+        },
+        onSkimStart(p) {
+            sound.skim();
+            spray.emit(p.pos, { x: p.vel.x * 0.5, y: 2.4, z: p.vel.z * 0.5 }, 70, 3.4, 2.4);
+        },
+        onSkim(p, trick) {
+            sound.trick(trick.points, combo.mult);
+            showTrick(score(trick), 'rail');
+        },
+        onSplash(p) {
+            sound.splash();
+            spray.emit(p.pos, { x: p.vel.x * 0.4, y: 4, z: p.vel.z * 0.4 }, 320, 5, 4.5);
+            for (let i = 0; i < 5; i++) course.hall.pond.ripple(p.pos.x + Math.random() - 0.5, p.pos.z + Math.random() - 0.5, 1.6);
+            cam.shake = 0.6;
         },
         onReturned() {
             sound.patrol();
@@ -287,10 +317,10 @@ function game() {
             showTrick(score(trick), 'rail');
         },
         onCrash(p, type, energy) {
-            sound.crash(type, Math.min(1, Math.max(0, (energy - 6) / 10)), body.hospitalized);
+            if (type !== 'pond') sound.crash(type, Math.min(1, Math.max(0, (energy - 6) / 10)), body.hospitalized);
             if (p.crashResult.gear.some(g => g.startsWith('board snapped'))) sound.snap(true);
             replay.crashIndex = replay.frames.length;
-            spray.emit(p.pos, { x: p.vel.x * 0.4, y: 2, z: p.vel.z * 0.4 }, 160, 5, 3);
+            if (type !== 'pond') spray.emit(p.pos, { x: p.vel.x * 0.4, y: 2, z: p.vel.z * 0.4 }, 160, 5, 3);
             if (type === 'bear') {
                 // Spray it away from the bear, then keep bleeding as the rider slides.
                 const away = tmp.subVectors(p.pos, p.bear.root.position).setY(0).normalize();
@@ -300,7 +330,7 @@ function game() {
             cam.shake = 1;
             breakCombo();
             boost *= 0.5;
-            crashLine = type === 'bear' ? pickBearLine() : null;
+            crashLine = type === 'bear' ? pickBearLine() : type === 'pond' ? { head: pick(POND_HEADS), quip: pick(POND_QUIPS) } : null;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
         },
@@ -314,7 +344,7 @@ function game() {
             sound.patrol();
             player.reset();
             course.barrels.reset();
-            herd.reset(); owl?.reset(params.has('owl'));
+            resetCrowd();
             rollWeather();
             blood.clear();
             replay.frames.length = 0;
@@ -353,9 +383,10 @@ function game() {
             return;
         }
         showPanel(`
-            <h1>${IS_POWDER ? 'POWDER DAY' : 'RUN COMPLETE'}</h1>
+            <h1>${IS_POWDER ? 'POWDER DAY' : IS_WAREHOUSE ? 'PARK CLOSED' : 'RUN COMPLETE'}</h1>
             <div class="big">${runScore.toLocaleString()} pts</div>
             ${outran ? `<p class="gear">OUTRAN THE AVALANCHE +${OUTRUN_POINTS.toLocaleString()}</p>` : ''}
+            ${crew ? `<p class="gear">KNOCKED DOWN ${crew.downed} OF ${crew.list.length}${crew.downed === crew.list.length ? ': THE WHOLE CREW' : ''}</p>` : ''}
             <p>Best: ${best.toLocaleString()}</p>${whatNext()}`, false, 'finish');
         startNextCount();
     }
@@ -390,24 +421,55 @@ function game() {
     course.barrels.onImpact = (k, at) => sound.bonk(k * Math.min(1, 12 / (8 + at.distanceTo(player.pos))), k > 0.4);
     // Deer watching from the edge of the trees. Not up the quarter pipe, and
     // not in front of the signs along the tree line (see buildBoundary).
-    const herd = new Herd(scene, heightAt, course, COURSE_HALF_WIDTH, (x, s) => {
+    const herd = IS_WAREHOUSE ? null : new Herd(scene, heightAt, course, COURSE_HALF_WIDTH, (x, s) => {
         const toSign = ((s - (x < 0 ? 60 : 105)) % 90 + 90) % 90;
         // (and only where this level has snow: the pipe run is much shorter)
         return s > 30 && s < FINISH_S - 10 && !inQuarterPipe(x, s) && Math.min(toSign, 90 - toSign) > 2;
     });
-    herd.onBolt = () => sound.deer();
-    herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
+    if (herd) herd.onBolt = () => sound.deer();
+    if (herd) herd.onHoof = at => { if (at.distanceTo(player.pos) < 45) spray.emit(at, { x: 0, y: 1.2, z: 0 }, 5, 1.2, 1); };
     // The snowy owl, on the powder run. ?owl: straight away, and again and again.
     const owl = IS_POWDER ? new Owl(scene, {
         groundAt: heightAt, treeNear: course.treeNear, sound,
         puff: at => powder.emit(at, { x: 0, y: 1.4, z: -2 }, 3, 1.6, 1.0, 0.5),
     }) : null;
     owl?.reset(params.has('owl'));
+    // The other riders in the warehouse.
+    const KOS = ['Lights Out', 'Haymaker', 'Right in the Goggles', 'One-Two', 'Knuckle Sandwich', 'Good Night'];
+    const crew = IS_WAREHOUSE ? new Crew(scene, {
+        groundAt: heightAt, normalAt,
+        spray: (at, v, n) => { spray.emit(at, { x: v.x * 0.5, y: 0.9, z: v.z * 0.5 }, n, 1.8, 1.3); if (Math.random() < 0.3) powder.emit(at, { x: v.x * 0.4, y: 0.6, z: v.z * 0.4 }, 1, 1, 0.8, 0.5); },
+        onHit(c, how, down) {
+            const all = down === crew.list.length;
+            sound.punch(how === 'crash' ? 0.6 : 1);
+            tmp.copy(c.pos).y += 1.3;
+            spray.emit(tmp, { x: c.vel.x * 0.4, y: 1.6, z: c.vel.z * 0.4 }, 26, 3, 2);
+            cam.shake = Math.max(cam.shake, 0.5);
+            if (how === 'crash') {                     // ran them over: costs him some speed
+                player.vel.multiplyScalar(0.8);
+                player.wobble = Math.max(player.wobble, 0.7);
+                showTrick(score({ name: 'Excuse Me', points: 100 }), 'rail');
+            } else {
+                timeScale = 0.16;                       // the punch hangs for a beat
+                const name = how === 'flying' ? 'Flying Punch' : how === 'rail' ? 'Rail Punch' : KOS[c.i % KOS.length];
+                const t = score({ name, points: how === 'punch' ? 500 : 1000 });
+                sound.trick(t.points, combo.mult);
+                showTrick(t, 'rail');
+            }
+            if (all) {
+                runScore += 3000;
+                toast('KNOCKED OUT THE WHOLE CREW +3,000');
+            }
+        },
+    }) : null;
+    player.crew = crew;
+    $('punch-key').hidden = !crew;
+    function resetCrowd() { herd?.reset(); crew?.reset(); course.mail?.reset(); owl?.reset(params.has('owl')); }
     // A rare one. ?avalanche: one every run. Never by surprise in demos and films.
-    const avalancheOdds = params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
+    const avalancheOdds = IS_WAREHOUSE ? 0 : params.has('avalanche') ? 1 : params.has('demo') || params.has('film') ? 0 : AVALANCHE_CHANCE;
     const avalanche = new Avalanche(scene, heightAt);
     // Another: a whiteout, and a night out in it. ?blizzard: one every run.
-    const blizzardOdds = params.has('blizzard') ? 1 : params.has('demo') || params.has('film') || params.has('avalanche') ? 0 : BLIZZARD_CHANCE;
+    const blizzardOdds = IS_WAREHOUSE ? 0 : params.has('blizzard') ? 1 : params.has('demo') || params.has('film') || params.has('avalanche') ? 0 : BLIZZARD_CHANCE;
     const blizzard = new Blizzard(scene, {
         weather: new Weather(scene, { sky, hemi, sun, peaks: course.peaks }),
         flurries, sound, groundAt: heightAt, spotFor: campSpot,
@@ -424,7 +486,7 @@ function game() {
         avalanche.reset(blizzard.at !== null ? 0 : avalancheOdds);
     }
     rollWeather();
-    window.__game = { player, body, cam, course, sound, blood, herd, owl, avalanche, blizzard, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
+    window.__game = { player, body, cam, course, sound, blood, herd, crew, owl, avalanche, blizzard, trails, heightAt, renderer, scene, combo, get boost() { return boost; }, set boost(v) { boost = v; } };
 
     // Stance: goofy (right foot forward) unless the rider has switched.
     let goofy = params.get('stance') !== 'regular';
@@ -457,6 +519,7 @@ function game() {
         if (shortcut(e)) return;
         if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); }
         if (e.repeat) return;
+        if (e.code === 'KeyE' && IS_WAREHOUSE && !panelOpen()) player.punch();
         if (e.code === 'Space') player.struggle();   // only does anything with a bear on you
         // Restart lives on Backspace, out of reach of the WASD hand.
         if (e.code === 'Backspace') { e.preventDefault(); restart(); }
@@ -464,7 +527,7 @@ function game() {
         // Level select: on the title card, or from the results screen.
         const atTitle = $('title').classList.contains('show') && !panelOpen();
         const atResults = $('panel').classList.contains('show') && player.finished;
-        const pick = (atTitle || atResults) && LEVELS[['Digit1', 'Digit2', 'Digit3'].indexOf(e.code)];
+        const pick = (atTitle || atResults) && LEVELS[['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)];
         if (pick && pick.id === LEVEL) {
             // Results: this level's own number stays for another run.
             if (atResults) { stopNextCount(); hikeBack(); return; }
@@ -554,7 +617,7 @@ function game() {
         if (body.hospitalized) { showHospital(); return; }
         player.reset();
         course.barrels.reset();
-        herd.reset(); owl?.reset(params.has('owl'));
+        resetCrowd();
         rollWeather();
         blood.clear();
         replay.frames.length = 0;
@@ -601,6 +664,7 @@ function game() {
                 return `<span class="${l.id === LEVEL ? 'on' : open ? '' : 'locked'}"><b>${i + 1}</b> ${l.name}${open ? '' : ' 🔒'}</span>`;
             }).join('') + '</p>'
             + (shut < 0 ? '' : `<p class="lock-hint">Finish a ${LEVELS[shut - 1].name} run to unlock ${LEVELS[shut].name}</p>`)
+            + (IS_WAREHOUSE ? '<p class="lock-hint"><b>E</b> punch · hit the pond fast or you swim</p>' : '')
             + `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
             + (body.injuries.length
                 ? `<h2 class="hurt">RIDING HURT — THIS RUN</h2>${effectsList(body.effects)}<h2>Because of</h2>${injuryList(body.injuries, true)}`
@@ -626,9 +690,17 @@ function game() {
         'Hibernation is over. So is your run.',
         'He was here first.',
     ];
+    const POND_HEADS = ['SPLASH', 'MAN OVERBOARD', 'BELLY FLOP', 'GONE FISHING', 'SOAKED'];
+    const POND_QUIPS = [
+        'Speed. That was the whole plan.',
+        'The lifeguard is on his lunch break.',
+        'Your socks will be wet until spring.',
+        'It is a pond skim, not a pond stop.',
+        'You found the bottom. Nobody asked you to.',
+    ];
+    const pick = a => a[Math.floor(Math.random() * a.length)];
     let crashLine = null;
     function pickBearLine() {
-        const pick = a => a[Math.floor(Math.random() * a.length)];
         return { head: pick(BEAR_HEADS), quip: pick(BEAR_QUIPS) };
     }
 
@@ -772,6 +844,8 @@ function game() {
         }
     }
     function render() {
+        // Whatever the shot, the camera stays in the building.
+        if (IS_WAREHOUSE && course.hall.keepIn(camera.position)) { const roll = camera.rotation.z; camera.lookAt(cam.look); if (cam.mode === 'chase' && !replay.active) camera.rotation.z = roll; }
         clearSigns(camera.position, cam.look);
         light.update(cam.look);
         renderer.render(scene, camera);
@@ -827,10 +901,14 @@ function game() {
             // Quarter pipe: your direction flips every hit, so ease into a
             // separate view instead. Hysteresis keeps it from flickering
             // on and off as you ride in and out of the wall.
-            const crestX = QP.x0 - QP.topD;
-            const onWall = p.state !== 'crashed' && p.s > QP.s0 && p.s < QP.s1
-                && p.pos.x > crestX - QP.deck - 8   // well past the deck and down the back: ordinary chase cam
-                && (p.state === 'air' ? p.takeoff?.qp || p.pos.x < QP.x0 + 3 : p.pos.x < (cam.qp > 0.5 ? QP.x0 + 5 : QP.x0 - 0.5));
+            // Worked out as if the wall were on the left; `flip` mirrors it.
+            const w = IS_WAREHOUSE ? WALLS.find(w => p.s > w.s0 && p.s < w.s1 && p.pos.x * w.side > 0) || cam.wall || WALLS[0] : QP;
+            cam.wall = w;
+            const flip = -w.side, wx0 = w.x0 * flip, px = p.pos.x * flip;
+            const crestX = wx0 - w.topD;
+            const onWall = p.state !== 'crashed' && p.s > w.s0 && p.s < w.s1
+                && px > crestX - w.deck - 8   // well past the deck and down the back: ordinary chase cam
+                && (p.state === 'air' ? p.takeoff?.qp || px < wx0 + 3 : px < (cam.qp > 0.5 ? wx0 + 5 : wx0 - 0.5));
             cam.qp = cam.snap ? +onWall : (cam.qp || 0) + (+onWall - (cam.qp || 0)) * (1 - Math.exp(-1.8 * dt));
             const q = cam.qp * cam.qp * (3 - 2 * cam.qp);
             // Halfpipe: a pipe cam up the hill on the centre line, looking
@@ -843,7 +921,7 @@ function game() {
             if (hv > 1.5) tmp.set(p.vel.x / hv, 0, p.vel.z / hv);
             else p.forward(tmp);
             // Blend the heading toward "down the hill, wall on the left".
-            tmp.lerp(tmp2.set(-0.3, 0, -1).normalize(), q).normalize();
+            tmp.lerp(tmp2.set(-0.3 * flip, 0, -1).normalize(), q).normalize();
             tmp.lerp(tmp2.set(0, 0, -1), pq).normalize();
             cam.dir.lerp(tmp, cam.snap ? 1 : 1 - Math.exp(-(3 - q * 1.6) * dt)).normalize();
 
@@ -872,10 +950,10 @@ function game() {
                 // hit — up, air, back down — stays framed without the camera
                 // riding up and down the wall with you.
                 // Past the coping (riding the deck, heading for the back slope) keep following sideways.
-                const qx = Math.max(p.pos.x + 7, QP.x0 + 6) + Math.min(0, p.pos.x - crestX);
+                const qx = (Math.max(px + 7, wx0 + 6) + Math.min(0, px - crestX)) * flip;
                 const qz = p.pos.z + 8;
-                const foot = heightAt(QP.x0 + 1, p.pos.z);
-                const qy = Math.max(foot + QP.height * 0.9 + 1.5, p.pos.y + 1.2);
+                const foot = heightAt(w.x0 + flip, p.pos.z);
+                const qy = Math.max(foot + w.height * 0.9 + 1.5, p.pos.y + 1.2);
                 tmp2.x += (qx - tmp2.x) * q;
                 tmp2.z += (qz - tmp2.z) * q;
                 tmp2.y += (Math.max(qy, heightAt(qx, qz) + 1.4) - tmp2.y) * q;
@@ -883,10 +961,10 @@ function game() {
             if (pq > 0) {
                 // Pipe cam: 9 m up the pipe, partway toward his side, above
                 // the flat bottom; climbs with him on the big airs.
-                const px = p.pos.x * 0.5, pz = p.pos.z + 13;
+                const pipeX = p.pos.x * 0.5, pz = p.pos.z + 13;
                 const floorY = heightAt(0, pz);
-                const py = Math.max(floorY + 4.6 + Math.max(0, p.pos.y - heightAt(0, p.pos.z)) * 0.45, heightAt(px, pz) + 1.4);
-                tmp2.x += (px - tmp2.x) * pq;
+                const py = Math.max(floorY + 4.6 + Math.max(0, p.pos.y - heightAt(0, p.pos.z)) * 0.45, heightAt(pipeX, pz) + 1.4);
+                tmp2.x += (pipeX - tmp2.x) * pq;
                 tmp2.y += (py - tmp2.y) * pq;
                 tmp2.z += (pz - tmp2.z) * pq;
             }
@@ -972,7 +1050,7 @@ function game() {
         }
         const settled = a.settle > 0;
         a.update(dt, p.s);
-        p.noBears = a.active || blizzard.active;
+        p.noBears = a.active || blizzard.active || IS_WAREHOUSE;
         const gap = p.s - a.front, near = Math.max(0, Math.min(1, 1 - gap / 80));
         sound.avalanche(a.active ? 0.25 + near * 0.75 : 0);
         if (a.active) {
@@ -1013,7 +1091,7 @@ function game() {
     function campable(x, s) {
         if (course.inBranches(x, -s, 2.5) || inQuarterPipe(x, s)) return false;
         if (IS_BIGAIR && Math.abs(s - (TUBE.sIn + TUBE.sLip) / 2) < (TUBE.sLip - TUBE.sIn) / 2 + 6 && Math.abs(x - TUBE.x) < TUBE.hw + 5) return false;
-        for (const r of course.rails) if (s > -r.a.z - 5 && s < -r.b.z + 5 && Math.abs(x - r.a.x) < 4) return false;
+        for (const r of course.rails) if (s > -r.a.z - 5 && s < -r.b.z + 5 && Math.abs(x - railX(r, s)) < 4) return false;
         if (course.signs.some(({ group: g, r }) => Math.hypot(g.position.x - x, g.position.z + s) < r + 2.5)) return false;
         // Even: what's across from it on every side averages out to here, no steeper than a run.
         const y = heightAt(x, -s);
@@ -1106,6 +1184,7 @@ function game() {
             if (lean > 0.04) input.left = true; else if (lean < -0.04) input.right = true;
             return;
         }
+        if (IS_WAREHOUSE && (p.state === 'ride' || p.state === 'air')) { parkLine(p); return; }
         if (p.state === 'ride' && IS_POWDER) { powderLine(p); return; }
         if (p.state === 'ride') {
             const s = p.s, kmh = p.speed * 3.6;
@@ -1138,6 +1217,28 @@ function game() {
                 input.down = p.airTime > 0.1 && p.flip < target - 0.65;
             }
         }
+    }
+    // Through the warehouse: a rail, the jump, the snake, the jump, the pond,
+    // punching whoever comes within reach. ?demo=right takes the other rail,
+    // ?demo=wall the quarter pipe, ?demo=slow swims.
+    function parkLine(p) {
+        const s = p.s, right = demoMode === 'right';
+        if (crew.target(p)?.pos.distanceTo(p.pos) < 2.6) p.punch();
+        if (p.state === 'air') {
+            input[demoGrab] = p.bigAir && p.airTime > 0.15 && (p.vel.y > 0 || p.heightAboveGround / -p.vel.y > 0.55);
+            return;
+        }
+        let x = 0;
+        if (s < (right ? 62 : 58)) x = right ? 6 : -7;
+        else if (s < 90) x = right ? 11 : -9.4;
+        else if (demoMode === 'wall' && s > 142 && s < 192) x = s < 168 ? -17 : 4;
+        else if (s > 142 && s < 190) x = -2;
+        else if (s > 190 && s < 206) x = -1;
+        else if (s >= 206 && s < 232) x = -1;
+        const aim = wrapYaw(p.yaw) - Math.max(-0.5, Math.min(0.5, (p.pos.x - x) * 0.11));
+        if (aim > 0.03) input.right = true; else if (aim < -0.03) input.left = true;
+        if (s < 40 || s > 262) input.up = true;
+        if (demoMode === 'slow' && s > 268 && p.speed > 8) { input.up = false; input.down = true; }
     }
     // Down through the redwoods: big linked turns, bent round whatever's ahead.
     let lineWas = 0;
@@ -1192,7 +1293,9 @@ function game() {
             debris: player.debris.snapshot(),
             blood: blood.snapshot(),
             barrels: course.barrels.snapshot(),
-            deer: herd.snapshot(),
+            deer: herd?.snapshot(),
+            crew: crew?.snapshot(player.pos),
+            mail: course.mail?.snapshot(),
             owl: owl?.snapshot(),
             slide: avalanche.snapshot(),
             riderVisible: r.root.visible,
@@ -1250,7 +1353,9 @@ function game() {
         player.debris.restore(a.debris);
         blood.showAt(t, a.blood);
         course.barrels.restore(a.barrels);
-        herd.restore(a.deer);
+        herd?.restore(a.deer);
+        crew?.restore(a.crew, t);
+        course.mail?.restore(a.mail);
         owl?.restore(a.owl);
         avalanche.restore(a.slide);
         r.root.visible = a.riderVisible;
@@ -1308,7 +1413,7 @@ function game() {
         r.flail = 0;
         r.update(time);
         cam.look.copy(player.pos);
-        rescue.start(Rescue.kindFor(body), r, player.pos, () => showHospital(result));
+        rescue.start(IS_WAREHOUSE ? 'snowmobile' : Rescue.kindFor(body), r, player.pos, () => showHospital(result));
         toast(rescue.kind === 'helicopter' ? 'Medevac on the way' : 'Ski patrol on the way', true);
     }
     function stepRescue(real) {
@@ -1453,7 +1558,7 @@ function game() {
     // carve, a wide smear when it skids sideways or brakes, deeper in powder.
     // A wipeout plows a body-wide furrow.
     const _f = new THREE.Vector3();
-    let powderSink = 0, nose = 0, powderAcc = 0, plume = 0;
+    let wakeD = 0, powderSink = 0, nose = 0, powderAcc = 0, plume = 0;
     function stampTrails(dt) {
         const p = player;
         // Off the groomer the board rides a few inches down in the powder and
@@ -1502,7 +1607,16 @@ function game() {
             const back = sp > 0.5 ? plane * 0.8 / sp : 0;
             if (n) powder.emit(tmp3.set(p.pos.x - v.x * back, p.pos.y - v.y * back, p.pos.z - v.z * back), { x: v.x * 0.35, y: 0.9 + p.speed * 0.05 + skid * 1.5, z: v.z * 0.35 }, n, 1.4 + skid * 2.5, 1.4, 0.8 + skid * 0.5);
         }
-        if (p.state === 'ride' && p.heightAboveGround < 0.15) {
+        if (p.onWater && p.state !== 'air') {
+            // No tracks in water: a wake, and a sheet of spray off the edge.
+            trails.board(0, 0, 0, 0, false);
+            const v = p.vel;
+            if ((wakeD += p.speed * dt) > 0.7) { wakeD = 0; course.hall.pond.ripple(p.pos.x, p.pos.z, Math.min(1, 0.25 + p.speed / 16)); }
+            if (p.state === 'ride') {
+                spray.emit(tmp3.copy(p.pos).addScaledVector(v, 0.03), { x: v.x * 0.45, y: 1.5 + p.speed * 0.07, z: v.z * 0.45 }, 5, 3.4, 1.8);
+                powder.emit(p.pos, { x: v.x * 0.35, y: 1, z: v.z * 0.35 }, 1, 1.6, 1.1, 0.5);
+            }
+        } else if (p.state === 'ride' && p.heightAboveGround < 0.15) {
             const v = p.vel, sp = Math.hypot(v.x, v.z);
             const f = p.forward(_f);
             const along = sp > 0.5 ? Math.abs(f.x * v.x + f.z * v.z) / sp : 1;
@@ -1548,7 +1662,9 @@ function game() {
             render();
             return;
         }
-        herd.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
+        crew?.update(dt, player, !panelOpen() && !celebration.active);
+        course.hall?.pond.update(dt);
+        herd?.update(dt, player.pos, player.state === 'ready' ? 0 : player.speed, avalanche.active ? avalanche.front : undefined);
         owl?.update(dt, player, !panelOpen() && !player.finished && !avalanche.active && !blizzard.active && !player.bearing
             && player.s < FINISH_S - 110 && (player.state === 'ride' || player.state === 'air'));
         stepAvalanche(dt);
