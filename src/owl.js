@@ -161,6 +161,7 @@ export class Owl {
         this.hooks = hooks;
         this.model = buildOwl();
         this.root = this.model.root;
+        this.voice = Math.random() < 0.5 ? 'owl' : 'owlHawk';      // the two take turns, a flight each
         scene.add(this.root);
         this.pos = new THREE.Vector3();
         this.vel = new THREE.Vector3();
@@ -199,6 +200,7 @@ export class Owl {
         this.cried = this.whooshed = 0;
         this.fresh = true;
         this.root.visible = true;
+        this.voice = this.voice === 'owl' ? 'owlHawk' : 'owl';
     }
 
     fly(dt, p) {
@@ -240,9 +242,9 @@ export class Owl {
         this.phase += dt * (4 + climb * 11);
         this.pose({ dive, beat, phase: this.phase, grab: Math.max(0, 1 - Math.abs(t - 3.1) / 0.8), look: THREE.MathUtils.smoothstep(t, 3.3, 3.8) * (1 - THREE.MathUtils.smoothstep(t, 4.7, 5.3)) });
 
-        if (t > 0.75 && this.cried < 1) { this.cried = 1; h.sound?.owl?.(1, -this.side * -0.4); }
+        if (t > 0.75 && this.cried < 1) { this.cried = 1; h.sound?.owl?.(1, this.side * 0.4, this.voice); }
         if (t > 1.25 && this.whooshed < 1) { this.whooshed = 1; h.sound?.wings?.(); }
-        if (t > 5.2 && this.cried < 2) { this.cried = 2; h.sound?.owl?.(0.35, -this.side * 0.6); }
+        if (t > 5.2 && this.cried < 2) { this.cried = 2; h.sound?.owl?.(0.35, -this.side * 0.6, this.voice); }
         if (t > 2.85 && t < 3.5) h.puff?.(_w.set(x, g + 0.05, z));
     }
 

@@ -70,6 +70,23 @@ class Take {
         return this;
     }
 
+    // A hawk or eagle: one note that never holds still. The pitch shivers, the
+    // loudness flutters, the overtones come and go, and half of it is breath.
+    cry(dur, f, amp) {
+        const { d, sr } = this, w = [0, 0, 0, 0, 0];
+        let ph = 0;
+        for (let i = 0; i < dur * sr && i < d.length; i++) {
+            const t = i / sr;
+            for (let k = 0; k < 5; k++) w[k] += (this.white() - w[k]) * [0.012, 0.0012, 0.009, 0.003, 0.003][k];
+            const hoarse = 0.5 + 0.5 * smooth((t - 0.15) / 0.7);
+            ph += TAU * f(t) * (1 + w[0] * 0.75 * hoarse + w[1] * 0.7) / sr;
+            const flutter = Math.max(0.15, 1 + w[2] * 5 * hoarse);
+            d[i] += amp(t) * flutter * (Math.sin(ph) + (0.34 + w[3] * 4) * Math.sin(2 * ph + 0.6) + (0.14 + w[4] * 2.5) * Math.sin(3 * ph + 1.9));
+        }
+        this.wind(0, dur, t => 1.5 * amp(t) * (0.5 + 0.5 * smooth(t / 0.6)), f, 5);
+        return this.wind(0, dur, t => 0.22 * amp(t), t => f(t) * 1.9, 2.5);
+    }
+
     // Snow, ice or fibre giving way: `n` cracks over `dur`, thickest first
     // (skew > 1). Sizes follow a power law: many faint, a few that snap.
     cracks(at, dur, n, g, { bright = [0.1, 0.5], len = [0.0015, 0.008], skew = 1.7, wrap = false } = {}) {
@@ -264,21 +281,27 @@ export const FOLEY = {
         x.drive(1.8); x.thump(0, 190, 120, 0.06, 0.25);
         x.wind(d, 0.12, t => 0.03 * Math.sin(Math.PI * clamp01(t / 0.12)), () => 1500, 0.9);
     }],
-    // The snowy owl's scream: up like a blade, held, and torn off down the
-    // valley. Two voices a hair apart (birds have two), shredded by breath.
-    owl: [1.9, 3, x => {
-        const p = x.range(0.95, 1.06), D = 1.7, f = curve([[0, 1150 * p], [0.09, 2750 * p], [0.3, 2950 * p], [0.75, 2480 * p], [1.25, 1900 * p], [D, 1250 * p]]);
-        let a = 0, b = 0, w = 0, s = 0;
-        for (let i = 0; i < D * x.sr; i++) {
-            const t = i / x.sr, on = Math.min(1, t / 0.025) * (1 - smooth((t - 0.7) / 1.0)) * (0.8 + 0.2 * Math.sin(t * TAU * 6));
-            w += (x.white() - w) * 0.06; s += (x.white() - s) * 0.004;
-            const rasp = 0.35 + 0.65 * smooth((t - 0.2) / 0.6), hz = f(t) * (1 + w * 0.35 * rasp + s * 0.5);
-            a += TAU * hz / x.sr; b += TAU * hz * 0.742 / x.sr;
-            const tear = 1 - 0.55 * rasp * (0.5 + 0.5 * Math.sin(t * TAU * 71 + 3 * s));
-            x.d[i] += on * tear * (Math.sin(a) + 0.5 * Math.sin(b) + 0.36 * Math.sin(2 * a) + 0.2 * Math.sin(a + b) + 0.12 * Math.sin(3 * a));
+    // The snowy owl, as the males really do it: deep gruff hoots in pairs, the
+    // first a shade higher, from a big chest with the beak shut.
+    owl: [2.1, 3, x => {
+        const p = x.range(0.95, 1.05);
+        for (const [at, f, d, g] of [[0, 318, 0.36, 0.85], [0.56 + x.range(-0.03, 0.03), 292, 0.62, 1]]) {
+            const e = t => smooth(t / 0.05) * (1 - smooth((t - d * 0.5) / (d * 0.5)));
+            x.throat(at, d + 0.04, {
+                f0: curve([[0, f * p * 0.8], [0.06, f * p * 1.03], [d * 0.55, f * p], [d, f * p * 0.8]]), amp: e,
+                tract: morph([0, [300, 620, 1350, 2500]], [0.09, [390, 780, 1500, 2650]], [d, [290, 600, 1300, 2450]]),
+                breath: t => 0.2 + 0.4 * (t / d) + 0.35 * Math.exp(-t / 0.03), rough: 0.03, sub: 0.14, bw: [150, 190, 300, 420], tilt: 0.3, bright: 3.5, g,
+            });
+            x.wind(at, d, t => 0.05 * e(t), () => 700, 1.2);         // air in the chest
         }
-        x.wind(0, D, t => 0.9 * Math.min(1, t / 0.02) * (1 - smooth((t - 0.6) / 1.0)), t => f(t) * 1.25, 2.2);
-        x.drive(1.5);
+    }],
+    // Its other call, every second flight: the cry films use for an eagle, a
+    // red-tailed hawk's, pitched for a bigger bird. Hoarse, sliding down.
+    owlHawk: [1.9, 3, x => {
+        const p = x.range(0.95, 1.05), D = 1.6;
+        x.cry(D, curve([[0, 1350 * p], [0.07, 1960 * p], [0.22, 2060 * p], [0.7, 1840 * p], [1.2, 1530 * p], [D, 1230 * p]]),
+            t => smooth(t / 0.03) * (1 - smooth((t - 0.45) / 1.12)));
+        x.lowpass(4200);
     }],
     // It going over: the air folding round big wings, then two slow beats.
     wings: [1.7, 2, x => {
