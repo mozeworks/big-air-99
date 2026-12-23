@@ -2,8 +2,9 @@
 // (meters, s = -z in world space). It's built by integrating a grade curve, so
 // every transition — the kicker ramp, the knuckle, the landing — is a smooth arc.
 
-import { IS_BIGAIR, IS_PIPE, IS_POWDER } from './level.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER, IS_WAREHOUSE } from './level.js';
 import { POWDER_GRADES, POWDER_FEATURES, POWDER_HALF_WIDTH, POWDER_S_MAX } from './powder.js';
+import { PARK_GRADES, PARK_FEATURES, PARK_HALF_WIDTH, PARK_S_MAX, PARK_FINISH, PARK_WALLS, EDGE_X } from './warehouse.js';
 
 // A spot on no course: features this level doesn't have are parked here, so
 // every range check against them just comes up empty.
@@ -57,7 +58,7 @@ const PIPE_GRADES = [
     [350, -0.10],
     [380, -0.04],
 ];
-export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : IS_POWDER ? POWDER_GRADES : BIGAIR_GRADES;
+export const GRADE_POINTS = IS_PIPE ? PIPE_GRADES : IS_POWDER ? POWDER_GRADES : IS_WAREHOUSE ? PARK_GRADES : BIGAIR_GRADES;
 
 export const LIP_S = IS_BIGAIR ? 206.5 : OFF;
 export const KICKER_START_S = IS_BIGAIR ? 184 : OFF;
@@ -70,7 +71,7 @@ export const CLIFF_S = IS_BIGAIR ? 556 : OFF;
 export const LEDGE_START_S = IS_BIGAIR ? 545 : OFF;
 export const CLIFF_X = -3;
 // Things worth announcing on the HUD and pointing the photo cam at.
-export const FEATURES = IS_PIPE ? [] : IS_POWDER ? POWDER_FEATURES : [
+export const FEATURES = IS_PIPE ? [] : IS_POWDER ? POWDER_FEATURES : IS_WAREHOUSE ? PARK_FEATURES : [
     // Only in the middle of the run (x ± hw), and too small for the photo cam.
     { id: 'minikicker', name: 'MINI KICKER', lip: 58, x: 0, hw: 4.2, photo: false },
     { id: 'kicker', name: 'KICKER', lip: LIP_S },
@@ -116,27 +117,27 @@ export const PIPE = { ...PIPE_WALL, flat: 8.5, ...wall({ ...PIPE_WALL }) };
 // Every wall on this level, for the terrain and the wall physics.
 export const WALLS = IS_PIPE
     ? [wall({ ...PIPE_WALL, side: -1, x0: -PIPE.flat }), wall({ ...PIPE_WALL, side: 1, x0: PIPE.flat })]
-    : IS_BIGAIR ? [QP] : [];
+    : IS_BIGAIR ? [QP] : IS_WAREHOUSE ? PARK_WALLS.map(wall) : [];
 // One spot where the wall keeps going up past the deck: a tombstone. The
 // pipe has one twice as tall, on its right-hand wall.
 export const TOMBSTONE = IS_PIPE
     ? { s: 175, halfW: 6, h: 4.4, top: 0.8, wall: 1 }
-    : { s: 100, halfW: 5, h: 2.2, top: 0.6, wall: 0 };
+    : { s: IS_BIGAIR ? 100 : OFF, halfW: 5, h: 2.2, top: 0.6, wall: 0 };
 // A rail on the deck, parallel to the coping.
 export const DECK_RAIL = { x: QP.x0 - QP.topD - 1.8, s0: IS_BIGAIR ? 56 : OFF, s1: IS_BIGAIR ? 80 : OFF, height: 0.45 };
 
 // Out of bounds. Between the groomed run and the rope line you can explore
 // the trees; past the rope (or off either end of the course) is bear country.
 export const S_MIN = -40;
-export const S_MAX = IS_PIPE ? 380 : IS_POWDER ? POWDER_S_MAX : 695;
-export const BOUNDS = { x: IS_POWDER ? 45 : 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
+export const S_MAX = IS_PIPE ? 380 : IS_POWDER ? POWDER_S_MAX : IS_WAREHOUSE ? PARK_S_MAX : 695;
+export const BOUNDS = { x: IS_POWDER ? 45 : IS_WAREHOUSE ? EDGE_X : 40, sMin: -30, sMax: S_MAX - 10, warn: 6 };
 // The pipe level's groomed width takes in both decks.
-export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : IS_POWDER ? POWDER_HALF_WIDTH : 16;
+export const COURSE_HALF_WIDTH = IS_PIPE ? 21 : IS_POWDER ? POWDER_HALF_WIDTH : IS_WAREHOUSE ? PARK_HALF_WIDTH : 16;
 // Untracked snow: anywhere off the groomed run, and the whole of the powder level.
 export const inDeepSnow = x => IS_POWDER || Math.abs(x) > COURSE_HALF_WIDTH + 1;
 // Cross this on your board and the run's complete.
 // The pipe's finish is just past the bottom of the walls.
-export const FINISH_S = IS_PIPE ? 304 : S_MAX - 40;
+export const FINISH_S = IS_PIPE ? 304 : IS_WAREHOUSE ? PARK_FINISH : S_MAX - 40;
 
 const STEP = 0.1;
 const table = [];
@@ -162,7 +163,7 @@ function gradeAt(s) {
         y += gradeAt(s + STEP / 2) * STEP;
     }
     // Put the lip (the pipe's top end) at a round elevation so numbers are readable.
-    const lipY = table[Math.round(((IS_PIPE ? PIPE.s0 : IS_POWDER ? 0 : LIP_S) - S_MIN) / STEP)];
+    const lipY = table[Math.round(((IS_PIPE ? PIPE.s0 : IS_BIGAIR ? LIP_S : 0) - S_MIN) / STEP)];
     for (let i = 0; i < table.length; i++) table[i] -= lipY;
 })();
 

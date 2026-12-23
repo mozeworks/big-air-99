@@ -1,5 +1,6 @@
 // Which level this page is: the big-air run (default), the halfpipe
-// (?level=pipe) or deep powder in the redwoods (?level=powder). The terrain,
+// (?level=pipe), deep powder in the redwoods (?level=powder) or the indoor park
+// (?level=warehouse). The terrain,
 // physics and finish are all built from module constants, so switching levels
 // reloads the page with the other one.
 const params = new URLSearchParams(location.search);
@@ -8,9 +9,10 @@ export const LEVELS = [
     { id: 'bigair', name: 'Big Air' },
     { id: 'pipe', name: 'Halfpipe', next: 'SUPERPIPE' },
     { id: 'powder', name: 'Deep Powder', next: 'DEEP POWDER' },
+    { id: 'warehouse', name: 'Warehouse', next: 'THE WAREHOUSE' },
 ];
 export const LEVEL = LEVELS.some(l => l.id === params.get('level')) ? params.get('level') : 'bigair';
-export const IS_BIGAIR = LEVEL === 'bigair', IS_PIPE = LEVEL === 'pipe', IS_POWDER = LEVEL === 'powder';
+export const IS_BIGAIR = LEVEL === 'bigair', IS_PIPE = LEVEL === 'pipe', IS_POWDER = LEVEL === 'powder', IS_WAREHOUSE = LEVEL === 'warehouse';
 export const LEVEL_INDEX = LEVELS.findIndex(l => l.id === LEVEL);
 export const NEXT_LEVEL = LEVELS[LEVEL_INDEX + 1] ?? null;
 

@@ -184,6 +184,50 @@ export const FOLEY = {
         x.knock(0.025, DECK, 0.6, 0.0011); x.thump(0.025, 140, 80, 0.07, 0.25);
         x.cracks(0.025, 0.1, 70, 0.9);
     }],
+    // A glove into a puffy jacket: cloth, a dull crack, meat behind it.
+    punch: [0.4, 4, x => {
+        x.wind(0, 0.05, t => 0.25 * t / 0.05, () => 1500, 1);
+        const at = 0.045;
+        x.knock(at, [[210, 0.05, 1], [390, 0.035, 0.8], [760, 0.022, 0.7], [1500, 0.012, 0.6]], 0.9, 0.0007);
+        x.thump(at, 130, 62, 0.13, 0.75);
+        whump(x, at, 1.4, 0.1, 1300);
+        x.cracks(at, 0.05, 60, 0.7, { bright: [0.3, 0.8] });
+        x.drive(2.2);
+    }],
+    // Air knocked out of somebody.
+    oof: [0.42, 5, (x, n) => {
+        const f = [150, 178, 132, 196, 164][n], k = [1, 1.06, 0.96, 1.12, 1.03][n];
+        x.throat(0, 0.34, {
+            f0: t => f * (1.18 - 0.75 * t), rough: 0.05, sub: 0.25, breath: t => 0.3 + t * 1.6,
+            amp: t => Math.min(1, t / 0.012) * Math.exp(-t * 8),
+            tract: morph([0, sized(V.U, k)], [0.12, sized(V.o, k)], [0.3, sized(V.u, k)]),
+        });
+        x.wind(0.03, 0.3, t => 0.12 * Math.exp(-t * 9), () => 900, 0.8);
+    }],
+    // Into the pond: a slap, a hole in the water closing, and it all coming back down.
+    splash: [1.7, 3, x => {
+        x.wind(0, 0.12, t => 1.5 * Math.min(1, t / 0.003) * Math.exp(-t * 28), t => 2600 - 9000 * t, 0.7);
+        x.thump(0, 120, 48, 0.24, 0.6);
+        x.wind(0.05, 0.9, t => 0.75 * Math.min(1, t / 0.06) * Math.exp(-t * 4.2), t => 2300 - 1300 * t, 0.6);
+        x.thump(0.17, 190, 320, 0.09, 0.16); x.thump(0.27, 230, 420, 0.07, 0.11); x.thump(0.41, 260, 500, 0.06, 0.08);
+        x.cracks(0.12, 1.4, 260, 0.35, { bright: [0.25, 0.8], skew: 1.2 });
+        x.lowpass(6500);
+    }],
+    // Planing across it: a hiss, with the board slapping over the ripples.
+    skim: [1.6, 3, x => {
+        x.wind(0, 1.6, t => 0.5 * Math.min(1, t / 0.05) * Math.exp(-t * 1.5), t => 3400 - 1200 * t, 0.6);
+        x.wind(0, 1.5, t => 0.3 * Math.min(1, t / 0.05) * Math.exp(-t * 1.8), () => 850, 0.7);
+        for (let t = 0.02, k = 0; t < 1.2; t += x.range(0.07, 0.15), k++) { const g = 0.4 * Math.exp(-t * 1.5); x.thump(t, 170, 90, 0.06, g); x.wind(t, 0.07, u => 1.4 * g * Math.exp(-u * 45), () => 1700, 0.8); }
+        x.cracks(0, 1.5, 200, 0.22, { bright: [0.3, 0.8], skew: 1.1 });
+    }],
+    // Tin mailbox.
+    mail: [0.6, 4, x => {
+        x.knock(0, [[330, 0.16, 0.8], [610, 0.2, 0.7], [1130, 0.13, 0.55], [1890, 0.1, 0.4], [3100, 0.05, 0.3]], 0.8, 0.0005);
+        x.thump(0, 150, 80, 0.08, 0.4);
+        x.knock(0.075, [[720, 0.07, 0.6], [1480, 0.05, 0.5], [2600, 0.03, 0.4]], 0.35, 0.0004);   // its door
+        x.wind(0.04, 0.5, t => 0.12 * Math.sin(Math.PI * clamp01(t / 0.5)), () => 3600, 0.7);       // paper
+        x.drive(1.3);
+    }],
     // Flat and right: one deep, short "fmp", edges biting, snow settling.
     stomp: [0.75, 4, x => {
         x.thump(0, 140, 75, 0.13, 0.3); whump(x, 0, 1.9, 0.2, 950);
