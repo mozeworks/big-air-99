@@ -6,6 +6,12 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["tools/serve.py"],
       "port": 8090
+    },
+    {
+      "name": "velvet-crypt",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8097", "-d", "/Users/moze_01/Documents/2026/CLAUDE_WORK/VELVET_CRYPT"],
+      "port": 8097
     }
   ]
 }
