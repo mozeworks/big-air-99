@@ -313,7 +313,9 @@ export class Player {
         const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
         const control = (this.wobble > 0 ? 0.4 : 1) * eff.turn;
         const butter = this.stepButter(h, input, steer, eff);   // up on an end: A / D spin instead of carving
-        if (!butter) this.yaw += steer * TURN_RATE * control * h;
+        // The board rolls onto its edge before it bites: about a tenth of a second.
+        this.steerK = (this.steerK || 0) + (steer - (this.steerK || 0)) * Math.min(1, 11 * h);
+        if (!butter) this.yaw += this.steerK * TURN_RATE * control * h;
 
         // Ollie: hold to load, release to pop.
         if (input.jump) this.charge = Math.min(1, this.charge + h / 0.45);
@@ -907,6 +909,7 @@ export class Player {
         // The trick onto it pays out with the grind, if you held on.
         const { trick } = rail;
         this.events.onRail?.(this, {
+            log: !!rail.r.log,
             name: trick ? `${trick.name} to ${name}` : name,
             points: grind + (trick?.points ?? 0), dist: rail.dist,
         });
@@ -1041,7 +1044,7 @@ export class Player {
         if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
         // swingT: time into the current swing with the board (it lands at SWING_HIT).
         this.grapple = { meter: MASH_START, t: 0, hit: 0, dir: dir.normalize(), out: null, swingT: 9, swings: 0, queued: false };
-        this.charge = this.layout = this.lean = 0;
+        this.charge = this.layout = this.lean = this.leanVel = this.steerK = 0;
         this.butter = null;
         this.flip = this.flipVel = this.spin = this.spinVel = 0;
         this.qpAir = null;
@@ -1368,6 +1371,8 @@ export class Player {
         // (Not carving up on a butter, however the slope tilts under him.)
         const bt = this.state === 'ride' ? this.butter : null;
         m.ground = this.state === 'ride' ? 1 - (bt?.k ?? 0) : 0;
+        m.air = this.state === 'air' && Math.abs(this.flipVel) < 1.5;
+        m.grab = !!this.grab.held;
         m.spinVel = this.state === 'air' ? this.spinVel : bt?.spinVel ?? 0;
         m.charge = this.charge || 0;
         m.steer = bt ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -1494,8 +1499,14 @@ export class Player {
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
             const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
-            const leanTarget = this.state === 'ride' && !bt?.held ? steer * Math.min(1, this.speed / 10) * 0.5 : 0;
-            this.lean += (leanTarget - this.lean) * Math.min(1, 6 * dt);
+            const leanTarget = this.state === 'ride' && !bt?.held ? steer * Math.min(1, this.speed / 10) * (0.5 + 0.12 * Math.min(1, Math.max(0, this.speed - 10) / 12)) : 0;
+            // He has weight: the lean gathers, sets a hair past the angle and
+            // settles, instead of jumping toward it the moment a key goes down.
+            if (dt > 0) {
+                const W = 9.5, h = Math.min(dt, 1 / 30);
+                this.leanVel = (this.leanVel || 0) + ((leanTarget - this.lean) * W * W - 2 * 0.78 * W * (this.leanVel || 0)) * h;
+                this.lean += this.leanVel * h;
+            }
             const late = bt?.held ? Math.max(0, bt.t - BUTTER_WOBBLE) / (BUTTER_MAX - BUTTER_WOBBLE) : 0;   // losing a butter
             const wob = (this.wobble > 0 ? Math.sin(time * 22) * 0.12 * this.wobble : 0) + Math.sin(time * 15) * 0.13 * late;
             const tilt = this._q2.setFromUnitVectors(UP, this.normal);

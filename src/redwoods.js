@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boughs } from './scenery.js';
 import { CLIFFS, cliffEdge, cliffDrop, LOG_R, STUMP_H } from './powder.js';
 
 // What stands on the powder level: the redwoods, the fallen ones you can
@@ -35,37 +36,13 @@ const ringTexture = () => paint(128, 128, (g, w) => {
     for (const a of [0.4, 2.3, 4.1]) { g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52); g.stroke(); }
 });
 
-// A crown one unit wide and one unit tall (0 the snow, 1 the top): ragged
-// tiers of drooping boughs, with snow caught on some of them.
-function crownGeometry() {
-    const greens = [0x2c6a43, 0x1f5536, 0x357a4c, 0x194a30].map(c => new THREE.Color(c)), snow = new THREE.Color(0xf4f8ff);
-    const pos = [], col = [];
-    let seed = 5;
-    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const tri = (a, b, d, c) => { pos.push(...a, ...b, ...d); for (let i = 0; i < 3; i++) col.push(c.r, c.g, c.b); };
-    const N = 11, SIDES = 7;
-    for (let i = 0; i < N; i++) {
-        const u = i / (N - 1), y = 0.36 + u * 0.56, tall = 0.105 - u * 0.02;
-        const r = (0.62 + 0.38 * Math.sin(Math.min(1, u * 2.4) * Math.PI / 2)) * (1 - u * 0.84);
-        const cx = (rand() - 0.5) * 0.16 * (1 - u), cz = (rand() - 0.5) * 0.16 * (1 - u), turn = rand() * 6;
-        const ring = (k, yk, rough) => Array.from({ length: SIDES }, (_, n) => {
-            const a = turn + n / SIDES * Math.PI * 2, q = r * k * (1 - rough * rand());
-            return [cx + Math.cos(a) * q, yk - rough * 0.03 * rand(), cz + Math.sin(a) * q];
-        });
-        const hem = ring(1, y - tall * 0.5, 0.42), mid = ring(0.52, y + tall * 0.12, 0.2), tip = [cx * 0.5, y + tall * 0.62, cz * 0.5];
-        for (let n = 0; n < SIDES; n++) {
-            const m = (n + 1) % SIDES, g = greens[Math.floor(rand() * 4)];
-            tri(mid[m], mid[n], tip, rand() < 0.5 ? snow : g);
-            const c = rand() < 0.3 ? snow : g;
-            tri(hem[n], mid[n], mid[m], c); tri(hem[n], mid[m], hem[m], c);
-        }
-    }
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    out.computeVertexNormals();
-    return out;
-}
+// A crown one unit wide and one unit tall (0 the snow, 1 the top): the same
+// boughs as the pines, starting well up the trunk, with less snow on them.
+const crownGeometry = () => boughs({
+    seed: 11, tiers: 19, y0: 0.36, y1: 0.98, around: 11, sag: 0.13, thick: 0.02, snowy: 0.42,
+    reach: u => (0.6 + 0.4 * Math.sin(Math.min(1, u * 3) * Math.PI / 2)) * Math.pow(1 - u, 0.75) + 0.05,
+    greens: [0x2c6a43, 0x10281c],
+});
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -79,7 +56,7 @@ export function buildRedwoods(scene, trees) {
     // Roots swelling out at the snow.
     const flare = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.89, 1.5, 1, 12, 1, true).translate(0, 0.5, 0), trunkMat.clone(), n);
     flare.material.map = bark.clone(); flare.material.map.repeat.set(3, 1);
-    const crown = new THREE.InstancedMesh(crownGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), n);
+    const crown = new THREE.InstancedMesh(crownGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), n);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
     const SINK = 2.2;      // into the slope, so the downhill side never shows its foot
     trees.forEach((t, i) => {

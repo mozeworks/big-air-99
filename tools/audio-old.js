@@ -1,0 +1,757 @@
+// The sounds before the December 2026 rebuild (round 1 of the ratings), kept so tools/sound-board.html can play before against after.
+import { IS_POWDER } from '../src/level.js';
+
+// All sound is synthesized with WebAudio — no sample files. Continuous
+// layers (snow hiss, wind, rail grind) are driven every frame from the
+// player's state; one-shots (pop, landing slap, crash, bear…) fire on events.
+// The rider can't actually talk, so his swearing comes out as a 90s TV bleep.
+
+export class Sound {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+        try { this.muted = localStorage.getItem('snowboard.muted') === '1'; } catch { }
+    }
+
+    // Browsers only allow audio after a user gesture.
+    unlock() {
+        if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.init(new AC());
+    }
+
+    // Separated from unlock() so an OfflineAudioContext can be used in tests.
+    init(ctx) {
+        this.ctx = ctx;
+        const c = ctx;
+        // When the tab is hidden the game stops updating, so stop the sound too
+        // (otherwise the last snow hiss would play on forever).
+        if (typeof document !== 'undefined' && ctx.suspend) {
+            document.addEventListener('visibilitychange', () => {
+                if (ctx.state === 'closed') return;
+                if (document.hidden) ctx.suspend(); else ctx.resume();
+            });
+        }
+        this.master = c.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.8;
+        // Gentle limiter so stacked hits don't clip.
+        const comp = c.createDynamicsCompressor();
+        comp.threshold.value = -10; comp.ratio.value = 6;
+        this.master.connect(comp).connect(c.destination);
+
+        const len = c.sampleRate * 2;
+        this.noise = c.createBuffer(1, len, c.sampleRate);
+        const d = this.noise.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+        // Snow under the board: bandpassed noise.
+        this.snow = this.loop('bandpass', 900, 0.8);
+        // Carving: the edge cutting into snow. A crisp "shhhh" band, a lower
+        // crunch of packed snow, and (only on hard fast turns) a faint chatter.
+        this.edge = this.loop('bandpass', 2600, 1.1);
+        this.crunch = this.loop('bandpass', 520, 1.6);
+        this.chatter = this.loop('bandpass', 3400, 9);
+        // Snow breaking under a flat board: a loop of thousands of tiny
+        // cracks, not a hiss.
+        this.grit = this.loop('highpass', 900, 0.5, this.grains(c));
+        this.lastTurn = 0;
+        // Wind: lowpassed noise.
+        this.wind = this.loop('lowpass', 500, 0.7);
+        // Rail grind: steel on steel. Noise run through a bank of narrow
+        // resonances (the rail and the board edge ringing), a gritty chatter
+        // layer, a low rumble through the board, and a thin stick-slip screech.
+        this.grindBank = [1250, 2150, 3300, 5100].map((f, i) => ({ ...this.loop('bandpass', f, 14 + i * 4), f }));
+        this.grindGrit = this.loop('highpass', 3800, 0.7);
+        this.grindRumble = this.loop('lowpass', 260, 0.9);
+        this.screech = ['sawtooth', 'square'].map((type, i) => {
+            const o = c.createOscillator();
+            o.type = type; o.frequency.value = 1900 + i * 37;
+            const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 4;
+            const g = c.createGain(); g.gain.value = 0;
+            o.connect(f).connect(g).connect(this.master); o.start();
+            return { o, g };
+        });
+        this.grindPhase = 0;
+        // Avalanche: a deep rumble with a roar on top.
+        this.rumble = this.loop('lowpass', 120, 0.9);
+        // Blizzard: wind howling, its pitch wandering with the gusts.
+        this.gale = this.loop('bandpass', 420, 2.2);
+        this.roar = this.loop('bandpass', 420, 0.5);
+    }
+
+    // Three seconds of dry cracks, each a few milliseconds of dying noise,
+    // most of them faint and a few sharp.
+    grains(c) {
+        const n = c.sampleRate * 3, buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+        for (let k = 0; k < 1500; k++) {
+            const at = Math.floor(Math.random() * n), len = Math.floor(c.sampleRate * (0.002 + Math.random() * 0.009)), a = 0.08 + 0.8 * Math.random() ** 5;
+            let lp = 0;
+            const soft = 0.25 + Math.random() * 0.6;
+            for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * soft; d[(at + i) % n] += lp * a * (1 - i / len) ** 2; }
+        }
+        return buf;
+    }
+
+    loop(type, freq, q, buffer = this.noise) {
+        const c = this.ctx;
+        const src = c.createBufferSource();
+        src.buffer = buffer; src.loop = true;
+        const filter = c.createBiquadFilter();
+        filter.type = type; filter.frequency.value = freq; filter.Q.value = q;
+        const gain = c.createGain(); gain.gain.value = 0;
+        src.connect(filter).connect(gain).connect(this.master);
+        src.start();
+        return { filter, gain };
+    }
+
+    setMuted(m) {
+        this.muted = m;
+        try { localStorage.setItem('snowboard.muted', m ? '1' : '0'); } catch { }
+        if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
+    }
+
+    // Smoothly steer a continuous layer.
+    set(layer, gain, freq) {
+        const t = this.ctx.currentTime;
+        layer.gain.gain.setTargetAtTime(gain, t, 0.06);
+        if (freq) layer.filter.frequency.setTargetAtTime(freq, t, 0.08);
+    }
+
+    // Called every frame.
+    update(p, input, quiet = false) {
+        if (!this.ctx) return;
+        const speed = p.speed, kmh = speed * 3.6;
+        const onSnow = p.state === 'ride' && !quiet;
+        const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        // How hard the edge is biting: the board's lean eases in and out, so
+        // the sound swells through a turn instead of switching on with the key.
+        const bite = onSnow ? Math.max(Math.min(1, Math.abs(p.lean) / 0.42), p.butter?.held ? p.butter.k * 0.6 : 0) : 0;
+        const carve = onSnow ? Math.max(bite, Math.abs(steer) * 0.5) : 0;
+        const brake = onSnow && input.down ? 1 : 0;
+        const sp = Math.min(1, kmh / 90);
+        const t = this.ctx.currentTime;
+        // Gliding: a soft low hush, quieter than the carve itself.
+        this.set(this.snow,
+            onSnow ? (IS_POWDER ? 0.05 + bite * sp * 0.14 : 0.025) + sp * 0.1 + brake * 0.25 * Math.min(1, kmh / 30) : 0,
+            (500 + sp * 1000 + brake * 1800) * (IS_POWDER ? 0.6 : 1));
+        // Edge hiss: louder and brighter with speed and lean, with a little
+        // random flutter so it sounds like snow being cut, not a steady tone.
+        const cut = carve * Math.min(1, 0.15 + sp * 1.1) * (IS_POWDER ? 0.3 : 1);   // deep snow hushes it
+        const flutter = 0.85 + Math.random() * 0.3;
+        this.edge.gain.gain.setTargetAtTime(cut * 0.34 * flutter, t, 0.05);
+        this.edge.filter.frequency.setTargetAtTime(1900 + sp * 2400 + bite * 900, t, 0.08);
+        this.crunch.gain.gain.setTargetAtTime(cut * 0.3 * (0.6 + Math.random() * 0.8), t, 0.04);
+        this.crunch.filter.frequency.setTargetAtTime(380 + sp * 500, t, 0.08);
+        // The breaking snow: only while he's running straight. Carving and
+        // braking are better without it (Jeremy's pick, 2026-12-22).
+        this.set(this.grit, onSnow ? 0.1 * sp * Math.max(0, 1 - carve * 4) * (1 - brake) * (IS_POWDER ? 0.45 : 1) : 0, (700 + sp * 900) * (IS_POWDER ? 0.5 : 1));
+        // Fast, hard turn: the edge starts to chatter.
+        const chat = Math.max(0, bite * sp - 0.45) * 2;
+        this.chatter.gain.gain.setTargetAtTime(onSnow && !IS_POWDER ? chat * 0.05 * (0.4 + Math.random()) : 0, t, 0.05);
+        // Switching edges: a quick "shk" swish as the board rolls over.
+        const turn = onSnow && bite > 0.35 ? Math.sign(p.lean) : 0;
+        if (turn && this.lastTurn && turn !== this.lastTurn && kmh > 15) {
+            this.burst(t, 0.16, 0.12 + sp * 0.2, 'bandpass', 1500, 1.2, 4200);
+        }
+        if (turn) this.lastTurn = turn; else if (!onSnow) this.lastTurn = 0;
+        const air = p.state === 'air';
+        this.set(this.wind, quiet ? 0 : Math.min(0.35, sp * sp * 0.25 + (air ? 0.1 : 0)), 300 + sp * 900);
+        this.updateGrind(p, p.state === 'rail' && !quiet);
+    }
+
+    // Metal-on-metal grinding. Speed raises the pitch and brightness; the
+    // random per-frame gain jitter is what makes it a scrape instead of a tone.
+    updateGrind(p, on) {
+        const t = this.ctx.currentTime;
+        const sp = on ? Math.min(1, p.rail.speed / 18) : 0;
+        const bal = on ? Math.abs(p.rail.balance) : 0;           // scraping harder when you're off-balance
+        const wood = on && p.rail.r.log;                          // a log: no ring to it, just the scrape
+        const level = on ? 0.5 + sp * 0.4 + bal * 0.3 : 0;
+        this.grindPhase += 0.016 * (3 + sp * 5);
+        this.grindBank.forEach((b, i) => {
+            const chatter = 0.45 + Math.random() * 0.9;
+            b.gain.gain.setTargetAtTime(level * (wood ? 0.02 : 0.28 - i * 0.04) * chatter, t, 0.025);
+            b.filter.frequency.setTargetAtTime(b.f * (0.85 + sp * 0.5) * (1 + Math.sin(this.grindPhase + i * 1.7) * 0.04), t, 0.05);
+        });
+        this.grindGrit.gain.gain.setTargetAtTime(level * (wood ? 0.16 : 0.1) * (0.3 + Math.random()), t, 0.02);
+        this.grindRumble.gain.gain.setTargetAtTime(level * 0.28 * (0.7 + Math.random() * 0.6), t, 0.04);
+        // Stick-slip screech: wavers in and out, a touch sharper when balance is shaky.
+        const slip = Math.max(0, Math.sin(this.grindPhase * 1.3) + Math.sin(this.grindPhase * 3.1 + 1) * 0.6);
+        this.screech.forEach((o, i) => {
+            o.g.gain.setTargetAtTime(on && !wood ? level * 0.012 * slip * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
+            o.o.frequency.setTargetAtTime((1700 + sp * 1300 + bal * 400 + i * 41) * (1 + Math.sin(this.grindPhase * 2 + i) * 0.015), t, 0.04);
+        });
+    }
+
+    // ---------------------------------------------------------------- one-shots
+
+    // Noise burst through a filter with a quick envelope.
+    burst(when, dur, gain, type, freq, q = 1, freqEnd) {
+        const c = this.ctx;
+        const src = c.createBufferSource(); src.buffer = this.noise;
+        const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, when); f.Q.value = q;
+        if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, when + dur);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(gain, when + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        src.connect(f).connect(g).connect(this.master);
+        src.start(when, Math.random()); src.stop(when + dur + 0.05);
+    }
+
+    tone(when, dur, gain, type, f0, f1 = f0, attack = 0.005) {
+        const c = this.ctx;
+        const o = c.createOscillator(); o.type = type;
+        o.frequency.setValueAtTime(f0, when);
+        if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, when + dur);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(gain, when + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        o.connect(g).connect(this.master);
+        o.start(when); o.stop(when + dur + 0.05);
+    }
+
+    // A vocal-ish sound: sawtooth through two vowel formants with a pitch glide.
+    voice(when, dur, gain, p0, p1, vowel = 'o') {
+        const c = this.ctx;
+        const F = { o: [500, 900], a: [800, 1200], e: [450, 1900] }[vowel];
+        const o = c.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(p0, when);
+        o.frequency.exponentialRampToValueAtTime(p1, when + dur);
+        const env = c.createGain();
+        env.gain.setValueAtTime(0.0001, when);
+        env.gain.exponentialRampToValueAtTime(gain, when + 0.03);
+        env.gain.setValueAtTime(gain, when + dur * 0.6);
+        env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        for (const [fr, q] of [[F[0], 6], [F[1], 8]]) {
+            const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fr; bp.Q.value = q;
+            o.connect(bp).connect(env);
+        }
+        env.connect(this.master);
+        o.start(when); o.stop(when + dur + 0.05);
+    }
+
+    // The censor bleep — what the rider "said".
+    // Flat, like the real thing on TV.
+    bleep(when, dur) {
+        const c = this.ctx;
+        const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 1000;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.linearRampToValueAtTime(0.25, when + 0.01);
+        g.gain.setValueAtTime(0.25, when + dur - 0.01);
+        g.gain.linearRampToValueAtTime(0.0001, when + dur);
+        o.connect(g).connect(this.master);
+        o.start(when); o.stop(when + dur + 0.02);
+    }
+
+    get now() { return this.ctx.currentTime; }
+
+    // The ollie: the tail snapping off the snow. `power` 0..1 is how loaded
+    // the pop was. Layers: a woody knock, the deck flexing and ringing, snow
+    // popping loose, the leg push, and air whipping past as he leaves.
+    pop(power = 0.5) {
+        if (!this.ctx) return;
+        const t = this.now, k = Math.min(1, Math.max(0, power));
+        const L = 1.8, j = 0.92 + Math.random() * 0.16;                       // no two pops identical
+        // Knock: the tail cracking against the snow.
+        this.burst(t, 0.045, (0.6 + k * 0.3) * L, 'bandpass', 1500 * j, 2.2);
+        this.tone(t, 0.07, (0.35 + k * 0.2) * L, 'triangle', 280 * j, 110);
+        // The deck flexing and springing back: a short woody "bwoing".
+        this.tone(t + 0.01, 0.16 + k * 0.14, (0.14 + k * 0.1) * L, 'sine', 430 * j, 400 * j, 0.003);
+        this.tone(t + 0.01, 0.12 + k * 0.1, (0.07 + k * 0.06) * L, 'sine', 810 * j, 760 * j, 0.003);
+        // Snow popping loose under the tail.
+        this.burst(t + 0.005, 0.07, 0.35 * L, 'highpass', 2800 * j, 1);
+        for (let i = 0; i < 2 + Math.round(k * 3); i++) this.burst(t + 0.01 + Math.random() * 0.07, 0.02, 0.12 * L, 'highpass', 2500 + Math.random() * 2500, 1);
+        // Legs driving off the snow.
+        this.tone(t, 0.11, (0.35 + k * 0.25) * L, 'sine', 150 - k * 25, 55);
+        // Air whipping past as he rises: a quick upward swoosh.
+        this.burst(t + 0.03, 0.2 + k * 0.1, (0.14 + k * 0.16) * L, 'bandpass', 600, 1.1, 2600);
+    }
+
+    // vn = m/s into the slope. Layered like the real thing: the board slapping
+    // down, the snow compressing under it (fwump), a puff of spray, and a
+    // scatter of ice crunches. Harder landings are deeper and crunchier;
+    // sloppy ones add the edge scrubbing and the rider's grunt.
+    land(vn, quality) {
+        if (!this.ctx) return;
+        const t = this.now, k = Math.min(1, vn / 14);
+        const r = (a, b) => a + Math.random() * (b - a);
+        // Board deck slapping the snow: a tight knock plus a body thud.
+        this.burst(t, 0.05, 0.5 + k * 0.3, 'bandpass', r(900, 1300), 2);
+        this.tone(t, 0.07, 0.25 + k * 0.2, 'triangle', r(300, 360), 170);
+        this.tone(t, 0.2 + k * 0.2, 0.45 + k * 0.4, 'sine', 150, 45);
+        // Snow compressing: a dull "fwump" that dies away.
+        this.burst(t, 0.22 + k * 0.25, 0.55 + k * 0.45, 'lowpass', 1500 + k * 900, 0.8, 220);
+        // Spray thrown up: a soft sweep that lingers a beat after the impact.
+        this.burst(t + 0.02, 0.3 + k * 0.3, 0.22 + k * 0.3, 'bandpass', 3600, 0.8, 1300);
+        // Crunchy snow: a handful of tiny ice clicks, more of them on harder hits.
+        const clicks = 2 + Math.round(k * 7);
+        for (let i = 0; i < clicks; i++) this.burst(t + 0.015 + Math.random() * 0.16, 0.025, 0.12 + k * 0.15, 'highpass', r(2200, 4800), 1);
+        if (quality === 'sketchy') {
+            // Edge catching and scrubbing as it settles.
+            this.burst(t + 0.03, 0.28, 0.22, 'bandpass', 3000, 5, 1400);
+            this.voice(t + 0.06, 0.18, 0.2, 180, 140, 'o');
+        } else if (quality === 'heavy') {
+            this.tone(t, 0.55, 0.55, 'sine', 75, 28);                  // the boom
+            this.burst(t + 0.02, 0.35, 0.5, 'bandpass', 700, 1.5);     // legs and board taking the hit
+            this.burst(t + 0.04, 0.2, 0.3, 'bandpass', 2400, 4, 900);  // board rattling
+            this.voice(t + 0.05, 0.25, 0.35, 160, 110, 'o');           // "oof"
+        }
+    }
+
+    // ---- scoring: no tunes. What sells a trick is air, weight and snow,
+    // recorded closer than you'd ever hear it (Riders Republic scratched foam
+    // for its skis: the real thing is too quiet to feel like anything).
+
+    // Out in the open: a dry path plus a long, dark echo off the mountain.
+    hill() {
+        if (this._hill) return this._hill;
+        const c = this.ctx, dry = c.createGain(), len = Math.floor(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+            const d = ir.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < len; i++) { const u = i / len; lp += ((Math.random() * 2 - 1) - lp) * (0.35 - 0.28 * u); d[i] = lp * (1 - u) ** 2.6; }
+        }
+        const room = c.createConvolver(), wet = c.createGain();
+        room.buffer = ir; wet.gain.value = 0.45;
+        dry.connect(this.master); dry.connect(room); room.connect(wet).connect(this.master);
+        return this._hill = dry;
+    }
+
+    // Noise through a filter. `rise` seconds to swell in, then dies away.
+    air(when, dur, gain, type, f0, f1, q = 0.7, rise = 0.004) {
+        const c = this.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = this.noise; src.loop = true;
+        f.type = type; f.Q.value = q;
+        f.frequency.setValueAtTime(f0, when); f.frequency.exponentialRampToValueAtTime(f1, when + dur);
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(gain, when + rise);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        src.connect(f).connect(g).connect(this.hill());
+        src.start(when, Math.random()); src.stop(when + dur + 0.02);
+    }
+
+    // Weight: a low hit you feel more than hear.
+    weight(when, f, dur, gain) {
+        const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+        o.frequency.setValueAtTime(f * 2.1, when); o.frequency.exponentialRampToValueAtTime(f, when + 0.07);
+        g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(gain, when + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        o.connect(g).connect(this.hill());
+        o.start(when); o.stop(when + dur + 0.02);
+    }
+
+    // Snow breaking up: a scatter of tiny dry cracks, thick then thinning.
+    crackle(when, dur, count, gain) {
+        for (let i = 0; i < count; i++) {
+            const u = Math.random() ** 1.8;
+            this.air(when + u * dur, 0.008 + Math.random() * 0.02, gain * (0.4 + Math.random() * 0.6) * (1 - u * 0.7), 'bandpass',
+                1400 + Math.random() * 3800, 900 + Math.random() * 1500, 2.5, 0.001);
+        }
+    }
+
+    // The crowd going off: a roar that swells and falls, with whoops in it.
+    crowd(when, dur, gain) {
+        const c = this.ctx;
+        for (const [fr, q, lv] of [[650, 0.8, 1], [1250, 1.2, 0.7], [2500, 1.5, 0.3]]) {
+            const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+            src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = q;
+            f.frequency.setValueAtTime(fr * 0.8, when); f.frequency.linearRampToValueAtTime(fr * 1.15, when + dur * 0.3); f.frequency.linearRampToValueAtTime(fr * 0.85, when + dur);
+            g.gain.setValueAtTime(0.0001, when);
+            g.gain.exponentialRampToValueAtTime(gain * lv, when + dur * 0.22);
+            g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+            src.connect(f).connect(g).connect(this.master);
+            src.start(when, Math.random()); src.stop(when + dur + 0.02);
+        }
+        for (let i = 0; i < 4; i++) {
+            const p = 330 + Math.random() * 260;
+            this.voice(when + 0.08 + Math.random() * dur * 0.4, 0.3 + Math.random() * 0.25, gain * 0.3, p, p * 1.5, i % 2 ? 'e' : 'a');
+        }
+    }
+
+    // A trick pays. Small: a snap of cloth and snow. Good: a thud with some
+    // depth and the snow breaking. Huge: the air sucks in, the hill booms,
+    // and people lose it. A longer combo hits harder; it never plays a tune.
+    trick(points, combo = 1) {
+        if (!this.ctx || !points) return;
+        const t = this.now + 0.03, c = Math.min(4, Math.max(0, combo - 1)) / 4, j = 0.92 + Math.random() * 0.16;
+        if (points < 700) {
+            this.air(t, 0.07, 0.4 + c * 0.2, 'bandpass', 1900 * j, 700, 1.1);
+            this.weight(t, 78 * j, 0.16, 0.35 + c * 0.25);
+            this.crackle(t + 0.01, 0.14, 6, 0.3);
+        } else if (points < 2500) {
+            this.air(t, 0.16, 0.22, 'bandpass', 500, 2600, 0.9, 0.13);
+            const at = t + 0.14;
+            this.weight(at, 54 * j, 0.42, 0.75 + c * 0.2);
+            this.air(at, 0.2, 0.6, 'lowpass', 1500 * j, 240);
+            this.air(at + 0.02, 0.55, 0.16 + c * 0.08, 'bandpass', 3200, 1100, 0.7, 0.05);
+            this.crackle(at, 0.38, 16, 0.36);
+        } else {
+            this.air(t, 0.36, 0.34, 'bandpass', 300, 3400, 0.9, 0.33);
+            const at = t + 0.35;
+            this.weight(at, 41 * j, 0.95, 0.85);
+            this.air(at, 0.34, 0.7, 'lowpass', 1900, 150);
+            this.air(at + 0.03, 1.2, 0.2, 'bandpass', 2800, 600, 0.6, 0.08);
+            this.crackle(at, 0.7, 30, 0.36);
+            this.crowd(at + 0.12, 2.6, 0.15);
+        }
+    }
+
+    // A plastic construction barrel getting hit: a hollow drum thunk with
+    // the skin slapping. `k` 0..1 is how hard; `heavy` adds the clatter of it
+    // going over and bouncing.
+    bonk(k = 1, heavy = false) {
+        if (!this.ctx || k < 0.03) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.2;
+        this.tone(t, 0.22 + 0.12 * k, 0.6 * k, 'sine', 205 * j, 140 * j, 0.002);
+        this.tone(t, 0.1, 0.25 * k, 'triangle', 430 * j, 300 * j, 0.002);
+        this.burst(t, 0.05, 0.55 * k, 'bandpass', 950 * j, 3);
+        if (heavy) {
+            this.burst(t + 0.01, 0.2, 0.3 * k, 'lowpass', 700, 1);
+            this.tone(t + 0.11 * j, 0.14, 0.3 * k, 'sine', 185 * j, 130 * j, 0.002);
+            this.burst(t + 0.11 * j, 0.04, 0.3 * k, 'bandpass', 800 * j, 3);
+        }
+    }
+
+    // A ringing metal partial: sine with a slow decay.
+    ring(when, f, dur, gain) {
+        this.tone(when, dur, gain, 'sine', f, f * 0.995, 0.002);
+    }
+
+    // Landing on the rail: a sharp steel clank that rings, then the scrape takes over.
+    railOn(log = false) {
+        if (!this.ctx) return;
+        const t = this.now;
+        if (log) {                                                // a hollow knock, bark crunching
+            this.tone(t, 0.16, 0.5, 'sine', 150, 80);
+            this.burst(t, 0.12, 0.5, 'bandpass', 480, 2, 260);
+            return;
+        }
+        this.burst(t, 0.07, 0.7, 'highpass', 2500, 1);
+        this.burst(t, 0.25, 0.35, 'bandpass', 1800, 6, 900);
+        [[930, 0.5], [1470, 0.4], [2310, 0.3], [3720, 0.2]].forEach(([f, d], i) => this.ring(t, f, d, 0.1 - i * 0.015));
+        this.tone(t, 0.12, 0.35, 'sine', 180, 70);                // the thud of the board dropping on it
+    }
+
+    // Coming off the rail: a swoosh of air, then a bright shwiiing as the steel rings out.
+    railOff() {
+        if (!this.ctx) return;
+        const t = this.now;
+        // Swoosh: air whipping past, rising and falling.
+        const src = this.ctx.createBufferSource(); src.buffer = this.noise;
+        const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.6;
+        f.frequency.setValueAtTime(500, t);
+        f.frequency.exponentialRampToValueAtTime(4200, t + 0.3);
+        f.frequency.exponentialRampToValueAtTime(1500, t + 0.55);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.5, t + 0.16);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+        src.connect(f).connect(g).connect(this.master);
+        src.start(t, Math.random()); src.stop(t + 0.65);
+        // Shwiiing: the grind whistles upward and dies away with a shimmering ring.
+        const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(900, t);
+        o.frequency.exponentialRampToValueAtTime(4800, t + 0.28);
+        o.frequency.exponentialRampToValueAtTime(3600, t + 0.8);
+        const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+        bp.frequency.setValueAtTime(1500, t);
+        bp.frequency.exponentialRampToValueAtTime(5200, t + 0.28);
+        const lfo = this.ctx.createOscillator(); lfo.frequency.value = 34;
+        const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 120;
+        lfo.connect(lfoGain).connect(o.frequency);
+        const og = this.ctx.createGain();
+        og.gain.setValueAtTime(0.0001, t);
+        og.gain.exponentialRampToValueAtTime(0.09, t + 0.05);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+        o.connect(bp).connect(og).connect(this.master);
+        o.start(t); lfo.start(t); o.stop(t + 0.9); lfo.stop(t + 0.9);
+        [2300, 3100, 4700].forEach((fr, i) => this.ring(t + 0.1 + i * 0.03, fr, 0.7, 0.045));
+    }
+
+    // severity 0..1; hospital = the big one.
+    crash(type, severity, hospital) {
+        if (!this.ctx) return;
+        const t = this.now;
+        // Body and board hitting the snow.
+        this.burst(t, 0.5, 0.9, 'lowpass', 1800, 0.7, 150);
+        this.tone(t, 0.3, 0.7, 'sine', 90, 35);
+        this.burst(t + 0.12, 0.35, 0.5, 'bandpass', 900, 1.2);
+        if (type === 'tree') this.burst(t, 0.15, 0.9, 'highpass', 3000, 1);  // branches cracking
+        // The rider: a yell, then what he said about it.
+        if (hospital) {
+            this.voice(t + 0.05, 0.9, 0.5, 420, 180, 'a');                     // scream
+            this.bleep(t + 1.1, 0.75);                                         // BEEEEEEP
+            this.voice(t + 1.85, 0.3, 0.3, 200, 150, 'a');                     // "…-ah!"
+        } else if (severity > 0.4) {
+            this.voice(t + 0.05, 0.45, 0.45, 300, 160, 'a');                   // "aaagh"
+            this.bleep(t + 0.7, 0.45);
+        } else {
+            this.voice(t + 0.05, 0.3, 0.4, 200, 120, 'o');                     // "oof"
+            if (Math.random() < 0.5) this.bleep(t + 0.5, 0.28);
+        }
+    }
+
+    // The board snapping: a sharp crack with a woody thunk.
+    snap() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.burst(t, 0.06, 1.0, 'highpass', 2500, 1);
+        this.burst(t + 0.01, 0.2, 0.6, 'bandpass', 600, 3);
+        this.tone(t, 0.12, 0.4, 'square', 220, 90);
+    }
+
+    bear() {
+        if (!this.ctx) return;
+        const t = this.now;
+        // Roar: low growling voice with rough noise on top.
+        this.voice(t, 1.0, 0.6, 110, 70, 'a');
+        this.voice(t + 0.02, 1.0, 0.35, 165, 95, 'o');
+        this.burst(t, 1.0, 0.35, 'bandpass', 400, 1.5, 200);
+        // Rider: "oh no".
+        this.voice(t + 0.15, 0.4, 0.3, 260, 360, 'o');
+    }
+
+    // The board cutting the air on a twirl: a sword-like whoosh, a sweep of
+    // filtered noise up and back down, with a thin metallic edge on top.
+    // k 0..1 is how fast it's spinning.
+    swish(k = 0.5) {
+        if (!this.ctx) return;
+        const t = this.now, d = 0.16 + (1 - k) * 0.08, f = 900 + k * 1400;
+        this.burst(t, d, 0.35 + k * 0.3, 'bandpass', f * 0.5, 2.2, f * 1.6);
+        this.burst(t + d * 0.45, d * 0.7, 0.2 + k * 0.2, 'bandpass', f * 1.6, 3, f * 0.6);
+        this.burst(t + d * 0.3, d * 0.5, 0.12 + k * 0.12, 'highpass', 4200, 1.5);
+    }
+
+    // The board slapping flat onto the snow: a dull wooden whack and a crunch.
+    boardDown() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.tone(t, 0.12, 0.6, 'sine', 140, 55);
+        this.burst(t, 0.07, 0.55, 'bandpass', 900, 1.8);
+        this.burst(t + 0.01, 0.2, 0.35, 'lowpass', 2200, 0.8, 500);
+    }
+
+    // A blizzard, 0..1, called every frame while it blows (and with 0 to end it).
+    storm(k) {
+        if (!this.ctx || (!k && !this.storming)) return;
+        this.storming = k > 0;
+        const t = this.ctx.currentTime, gust = 0.6 + 0.25 * Math.sin(t * 1.1) + 0.15 * Math.sin(t * 2.7 + 1);
+        this.set(this.gale, k * 1.1 * gust, 300 + 420 * gust);
+    }
+
+    // A bite of a frozen energy bar.
+    munch() {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (const [d, f] of [[0, 1900], [0.16, 1300], [0.31, 1100], [0.46, 1000]]) this.burst(t + d, 0.07, d ? 0.16 : 0.4, 'bandpass', f, 1.6, f * 0.6);
+    }
+
+    // Stepping in and ratcheting the straps: a quick run of plastic clicks
+    // on each binding, then a final snap.
+    strapIn() {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (let i = 0; i < 4; i++) this.burst(t + i * 0.035, 0.018, 0.4, 'bandpass', 3200 + i * 150, 6);
+        for (let i = 0; i < 3; i++) this.burst(t + 0.2 + i * 0.035, 0.018, 0.35, 'bandpass', 3000 + i * 150, 6);
+        this.burst(t + 0.34, 0.03, 0.55, 'bandpass', 2400, 4);
+        this.tone(t + 0.34, 0.04, 0.25, 'square', 1800, 1200);
+    }
+
+    // Winding up a swing of the board at the bear: a whoosh and an effort grunt.
+    struggle() {
+        if (!this.ctx) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.25;
+        this.burst(t, 0.12, 0.25, 'bandpass', 900 * j, 1.5, 2600 * j);
+        if (Math.random() < 0.6) this.voice(t, 0.16, 0.28, 230 * j, 150, Math.random() < 0.5 ? 'a' : 'o');
+    }
+
+    // The board landing on its head: a hard wooden THWACK with a meaty thud under it.
+    clobber() {
+        if (!this.ctx) return;
+        const t = this.now, j = 0.9 + Math.random() * 0.2;
+        this.burst(t, 0.05, 1.0, 'highpass', 1800 * j, 0.8);
+        this.burst(t, 0.09, 0.8, 'bandpass', 700 * j, 2.5);
+        this.tone(t, 0.07, 0.5, 'triangle', 420 * j, 180);
+        this.tone(t, 0.18, 0.7, 'sine', 120 * j, 45);
+        // The bear's hurt grunt.
+        if (Math.random() < 0.7) this.voice(t + 0.03, 0.2, 0.3, 190 * j, 120, 'a');
+    }
+
+    // The bear going down for good: a long, deep, falling groan, then the
+    // thump of it hitting the snow.
+    bearDeath() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 2.2, 0.75, 170, 48, 'o');
+        this.voice(t + 0.04, 2.2, 0.45, 112, 36, 'a');
+        this.burst(t, 2.0, 0.3, 'lowpass', 500, 1.2, 90);
+        // Last breath out.
+        this.burst(t + 2.0, 0.9, 0.22, 'bandpass', 700, 1.5, 250);
+        // Thud as it lands on its back.
+        this.tone(t + 0.62, 0.45, 0.9, 'sine', 75, 28);
+        this.burst(t + 0.62, 0.3, 0.6, 'lowpass', 400, 1, 120);
+    }
+
+    // The bear giving up: a yelp, then whimpering off.
+    bearYelp() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 0.22, 0.5, 420, 250, 'a');
+        this.voice(t + 0.3, 0.18, 0.3, 360, 230, 'o');
+        this.voice(t + 0.55, 0.18, 0.2, 330, 210, 'o');
+    }
+
+    // How close the avalanche is, 0 (none) .. 1 (on top of you).
+    avalanche(k) {
+        if (!this.ctx) return;
+        this.set(this.rumble, k ? (0.35 + k * 0.9) * (0.8 + Math.random() * 0.4) : 0, 90 + k * 90);
+        this.set(this.roar, k * k * 0.45 * (0.8 + Math.random() * 0.4), 300 + k * 500);
+    }
+
+    // The slab letting go: a "whumpf" you feel, and a crack running across the hill.
+    slab() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.tone(t, 0.7, 0.8, 'sine', 90, 28);
+        this.burst(t, 0.09, 0.8, 'bandpass', 1800, 1);
+        this.burst(t + 0.07, 0.5, 0.5, 'lowpass', 500, 1);
+    }
+
+    // A startled deer: a sharp snort, then hooves off through the snow.
+    deer() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.burst(t, 0.12, 0.35, 'bandpass', 1300, 1.2);
+        this.burst(t + 0.03, 0.2, 0.16, 'highpass', 3000, 0.8);
+        for (let i = 0; i < 5; i++) this.burst(t + 0.2 + i * 0.19, 0.06, 0.28 * (1 - i / 6), 'lowpass', 260, 1);
+    }
+
+    // Rescue vehicles: a two-stroke snowmobile buzz or a helicopter's rotor
+    // chop. engine(kind) starts one (null stops it); engineLevel(k) sets how
+    // loud it is (0..1, by distance) and how hard it's working.
+    engine(kind) {
+        if (!this.ctx) return;
+        const c = this.ctx, t = this.now;
+        if (this.eng) {
+            const old = this.eng;
+            old.out.gain.setTargetAtTime(0, t, 0.15);
+            setTimeout(() => old.nodes.forEach(n => n.stop()), 800);
+            this.eng = null;
+        }
+        if (!kind) return;
+        const out = c.createGain(); out.gain.value = 0;
+        out.connect(this.master);
+        const nodes = [];
+        if (kind === 'snowmobile') {
+            // Buzzy sawtooth pair through a lowpass, wobbling like a two-stroke.
+            const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 2;
+            lp.connect(out);
+            const oscs = [95, 97.5].map(f => {
+                const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+                o.connect(lp); o.start(); nodes.push(o);
+                return o;
+            });
+            const lfo = c.createOscillator(); lfo.frequency.value = 18;
+            const lfoGain = c.createGain(); lfoGain.gain.value = 6;
+            lfo.connect(lfoGain);
+            for (const o of oscs) lfoGain.connect(o.frequency);
+            lfo.start(); nodes.push(lfo);
+            this.eng = { kind, out, nodes, oscs, lp, base: 0.22 };
+        } else {
+            // Rotor chop: low noise and a thump, amplitude-gated ~11 times a second.
+            const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+            const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.Q.value = 1;
+            const chop = c.createGain(); chop.gain.value = 0.5;
+            const thump = c.createOscillator(); thump.type = 'sine'; thump.frequency.value = 55;
+            src.connect(lp).connect(chop);
+            thump.connect(chop);
+            chop.connect(out);
+            const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 11;
+            const depth = c.createGain(); depth.gain.value = 0.5;
+            lfo.connect(depth).connect(chop.gain);
+            // Turbine whine on top.
+            const whine = c.createOscillator(); whine.type = 'sine'; whine.frequency.value = 3100;
+            const wg = c.createGain(); wg.gain.value = 0.02;
+            whine.connect(wg).connect(out);
+            for (const n of [src, thump, lfo, whine]) { n.start(); nodes.push(n); }
+            this.eng = { kind, out, nodes, base: 0.9 };
+        }
+    }
+
+    engineLevel(k, rev = 0) {
+        const e = this.eng;
+        if (!e) return;
+        const t = this.now;
+        e.out.gain.setTargetAtTime(e.base * k * k, t, 0.08);
+        if (e.oscs) {
+            for (const [i, o] of e.oscs.entries()) o.frequency.setTargetAtTime((95 + i * 2.5) * (1 + rev * 0.6), t, 0.2);
+            e.lp.frequency.setTargetAtTime(900 + rev * 900, t, 0.2);
+        }
+    }
+
+    // Finish line: two "woo!"s and the crowd going off.
+    cheer() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t + 0.4, 0.5, 0.3, 420, 700, 'e');
+        this.voice(t + 0.75, 0.55, 0.28, 480, 820, 'e');
+        this.weight(t + 0.1, 44, 0.8, 0.6);
+        this.crackle(t + 0.1, 0.6, 20, 0.3);
+        this.crowd(t + 0.3, 3.4, 0.15);
+    }
+
+    // The announcer jabbering into his mic: quick syllables with a
+    // drawl, sliding about in pitch, for about `dur` seconds.
+    babble(dur) {
+        if (!this.ctx || !dur) return;
+        const t0 = this.now;
+        let t = t0 + 0.02;
+        const base = 150 + Math.random() * 25;
+        while (t < t0 + dur) {
+            const len = 0.06 + Math.random() * 0.09, p = base * (0.85 + Math.random() * 0.5);
+            const v = ['o', 'a', 'e'][Math.floor(Math.random() * 3)];
+            this.voice(t, len, 0.22, p, p * (0.8 + Math.random() * 0.3), v);
+            this.burst(t, 0.03, 0.04, 'bandpass', 2500, 3);                  // a consonant click on the mic
+            t += len + 0.015 + (Math.random() < 0.15 ? 0.12 : 0);           // the odd pause between words
+        }
+    }
+
+    // Him yelling at whoever threw that.
+    hey() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.voice(t, 0.32, 0.45, 260, 380, 'e');
+        this.voice(t + 0.36, 0.22, 0.3, 300, 210, 'a');
+    }
+
+    // A snowball hitting something: soft thump and a crumble of snow.
+    splat() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.burst(t, 0.12, 0.4, 'lowpass', 900, 1, 200);
+        this.burst(t + 0.02, 0.25, 0.15, 'bandpass', 3000, 1.5, 1200);
+    }
+
+    // A happy dog: a couple of quick yips.
+    bark(n = 2) {
+        if (!this.ctx) return;
+        const t = this.now;
+        for (let i = 0; i < n; i++) {
+            const w = t + i * 0.19 + Math.random() * 0.04, p = 620 + Math.random() * 120;
+            this.voice(w, 0.1, 0.45, p, p * 0.62, 'a');
+            this.burst(w, 0.06, 0.12, 'bandpass', 1400, 2);
+        }
+    }
+
+    // Ski patrol whistle.
+    patrol() {
+        if (!this.ctx) return;
+        const t = this.now;
+        this.tone(t, 0.18, 0.18, 'sine', 2600, 2700, 0.01);
+        this.tone(t + 0.24, 0.35, 0.18, 'sine', 2600, 2500, 0.01);
+    }
+}
