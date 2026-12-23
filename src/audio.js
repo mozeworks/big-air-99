@@ -767,10 +767,10 @@ export class Sound {
         this.foley('snowball', 0.75);
     }
 
-    // The snowy owl. k 0..1 is how close: the scream right over you, or the
-    // last of it from off in the trees.
-    owl(k = 1, pan = 0) {
-        this.foley('owl', 0.1 + k * 0.24, { echo: true, pan, rate: 0.94 + Math.random() * 0.1, low: k < 0.6 ? 3200 : 0 });
+    // The snowy owl. k 0..1 is how close: the call right over you, or the
+    // last of it from off in the trees. name: 'owl' hoots, 'owlHawk' cries.
+    owl(k = 1, pan = 0, name = 'owl') {
+        this.foley(name, (0.1 + k * 0.24) * (name === 'owl' ? 1.6 : 1), { echo: true, pan, rate: 0.97 + Math.random() * 0.06, low: k < 0.6 ? 3200 : 0 });
     }
 
     wings() {

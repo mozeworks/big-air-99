@@ -58,14 +58,17 @@ const run = (secs, fn) => ({ secs, fn });
 const turning = t => 0.55 * Math.sin(t * 2.2);
 
 const log = { secs: 3, start: s => s.railOn(true), fn: s => s.update(rider('rail', { rail: { speed: 12, balance: 0, r: { log: true } } }), {}), end: s => s.railOff(true) };
+// The whole pass, timed as in Deep Powder: the call, the wings over you, a last call from the trees.
+const later = (s, ms, fn) => setTimeout(() => s.ctx.state !== 'closed' && fn(), ms);
+const swoop = (s, name) => { s.owl(1, 0, name); later(s, 500, () => s.wings()); later(s, 4400, () => s.owl(0.35, 0.6, name)); };
 const LIST = [
-    ['New: less bass, and an owl', true, [
-        ['Landing a good trick', 'Same sound, less bass', s => { s.land(7, 'clean'); s.trick(1700, 1); }],
-        ['Landing a huge trick', 'Same sound, less bass', s => { s.land(10, 'clean'); s.trick(5000, 3); }],
+    ['The snowy owl, done: it takes turns', null, [
+        ['Owl 3: real snowy owl', 'Every second flight. Two deep hoots, like the real bird', s => swoop(s, 'owl')],
+        ['Owl 4: movie eagle', 'The flights between. The wild cry films use, pitched lower for a bigger bird', s => swoop(s, 'owlHawk')],
     ]],
-    ['The snowy owl', false, [
-        ['Owl screams over you', 'Deep Powder', s => { s.owl(1); }],
-        ['Owl swooping past', 'The scream, the wings, then a last cry from the trees', s => { s.owl(1); setTimeout(() => s.ctx.state !== 'closed' && s.wings(), 500); setTimeout(() => s.ctx.state !== 'closed' && s.owl(0.35, 0.6), 4400); }],
+    ['Trick landings, done', true, [
+        ['Landing a good trick', 'Less bass', s => { s.land(7, 'clean'); s.trick(1700, 1); }],
+        ['Landing a huge trick', 'Less bass', s => { s.land(10, 'clean'); s.trick(5000, 3); }],
     ]],
     ['Board snapping, done', null, [
         ['Board snapping', 'Stress building, then one quick, final snap', s => s.snap()],
