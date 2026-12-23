@@ -13,12 +13,24 @@ export class Sound {
         try { this.muted = localStorage.getItem('snowboard.muted') === '1'; } catch { }
     }
 
+    // While the game is loading: opening the sound card takes a tenth of a
+    // second or two, which the first key he pressed used to pay for. It stays
+    // silent until unlock().
+    prepare() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC || this.ctx || this.early) return;
+        this.early = new AC();
+        this.warm(this.early);
+    }
+
     // Browsers only allow audio after a user gesture.
     unlock() {
         if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
-        this.init(new AC());
+        const early = this.early;
+        this.init(early || new AC());
+        if (this.ctx.state === 'suspended') this.ctx.resume();
     }
 
     // Separated from unlock() so an OfflineAudioContext can be used in tests.
@@ -33,7 +45,8 @@ export class Sound {
                 if (document.hidden) ctx.suspend(); else ctx.resume();
             });
         }
-        this.buffers = {}; this.takes = {};      // foley.js sounds, and which take played last
+        if (c !== this.early) this.buffers = {};
+        this.takes = {};      // foley.js sounds, and which take played last
         this.master = c.createGain();
         this.master.gain.value = this.muted ? 0 : 0.8;
         // Gentle limiter so stacked hits don't clip.
@@ -79,7 +92,8 @@ export class Sound {
         // Blizzard: wind howling, its pitch wandering with the gusts.
         this.gale = this.loop('bandpass', 420, 2.2);
         this.roar = this.loop('bandpass', 420, 0.5);
-        if (!c.startRendering) this.warm();      // not for an offline render
+        this.hill();
+        if (!c.startRendering && c !== this.early) this.warm(c);      // not for an offline render
     }
 
     // Three seconds of dry cracks, each a few milliseconds of dying noise,
@@ -211,19 +225,31 @@ export class Sound {
     }
 
     foleyBuffer(name, v) {
-        const key = name + v;
-        if (!this.buffers[key]) {
-            const d = render(name, v, this.ctx.sampleRate), b = this.ctx.createBuffer(1, d.length, this.ctx.sampleRate);
-            b.copyToChannel(d, 0);
-            this.buffers[key] = b;
-        }
-        return this.buffers[key];
+        return this.buffers[name + v] || this.keep(name, v, render(name, v, (this.ctx || this.early).sampleRate));
+    }
+    keep(name, v, d) {
+        const c = this.ctx || this.early, b = c.createBuffer(1, d.length, c.sampleRate);
+        b.copyToChannel(d, 0);
+        return this.buffers[name + v] ||= b;
     }
 
-    // Work them all out ahead of time, a few milliseconds here and there, so
-    // the first ollie doesn't cost a frame.
-    warm() {
+    // Work them all out ahead of time in a worker, so none of them costs the
+    // game a frame. No worker? Then here, a few milliseconds at a time.
+    warm(c) {
+        this.buffers ||= {};
         const todo = Object.entries(FOLEY).flatMap(([name, [, n]]) => Array.from({ length: n }, (_, v) => [name, v]));
+        try {
+            const w = new Worker(new URL('./foleyworker.js', import.meta.url), { type: 'module' });
+            let left = todo.length;
+            w.onmessage = ({ data: { name, v, d } }) => {
+                this.keep(name, v, d);
+                if (!--left) w.terminate();
+            };
+            w.onerror = () => { w.terminate(); this.warmHere(todo); };
+            w.postMessage({ rate: c.sampleRate, todo });
+        } catch { this.warmHere(todo); }
+    }
+    warmHere(todo) {
         const next = () => {
             if (!todo.length) return;
             this.foleyBuffer(...todo.shift());
