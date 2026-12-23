@@ -49,9 +49,11 @@ const mat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
 // damped so nothing bounces or dangles after it (soft, bouncy springs made
 // him look like a puppet on strings).
 const SPRINGS = {
-    hip: [5.5, 0.75], torso: [4.5, 0.8], twist: [3.5, 0.8], head: [4.0, 0.8],
+    // (2026-12-22: spread further apart. All near 4 Hz, the parts arrived
+    // together and he read as one stiff piece.)
+    hip: [4.8, 0.7], torso: [3.4, 0.72], twist: [2.6, 0.7], head: [4.0, 0.8],
     // Arms settle into place through a turn without snapping or bouncing.
-    lHand: [3.2, 0.85], rHand: [3.1, 0.85],
+    lHand: [2.5, 0.72], rHand: [2.2, 0.72],
 };
 
 // The board: one piece with a slight sidecut and round nose and tail that
@@ -789,7 +791,7 @@ export class Rider {
 
         // Secondary motion state. `motion` is filled in by the player each
         // frame (ground contact, spin rate, ollie charge, steer).
-        this.motion = { ground: 0, spinVel: 0, charge: 0, steer: 0, fakie: false, look: null, lookW: 0 };
+        this.motion = { ground: 0, air: false, grab: false, spinVel: 0, charge: 0, steer: 0, fakie: false, look: null, lookW: 0 };
         this._shown = clonePose(POSES.ride);
         this._springV = {};
         for (const k in SPRINGS) this._springV[k] = Array.isArray(this._shown[k]) ? [0, 0, 0] : [0];
@@ -870,7 +872,7 @@ export class Rider {
         const hs = Math.min(1, Math.max(0, ux) / 0.45);         // heelside share
         t.hip[1] -= 0.1 * c * c + 0.15 * hs;      // sink in; sit down on heelside
         t.hip[0] -= ux * 0.45;                    // hips well inside, over the edge
-        t.torso[2] -= ux * 0.15;                  // barely any bend: lean, not fold
+        t.torso[2] -= ux * 0.24;                  // a little bend: lean, not fold
         t.boardRot[2] += ux * 0.3;
         // Arms like a tightrope walker's pole: the front arm leads out ahead
         // over the nose and the inside of the turn at chest height, pointing
@@ -880,6 +882,64 @@ export class Rider {
         const leadH = m.fakie ? t.rHand : t.lHand, trailH = m.fakie ? t.lHand : t.rHand, zs = m.fakie ? -1 : 1;
         leadH[0] -= ux * 0.5; leadH[1] += c * 0.1 - hs * 0.06; leadH[2] -= (c * 0.18 + hs * 0.1) * zs;
         trailH[0] -= ux * 0.45; trailH[1] -= c * 0.36 + hs * 0.18; trailH[2] += c * 0.14 * zs;
+        // Edge to edge he comes up off the old turn and drops into the new
+        // one: hips rise and arms float as the board rolls through flat.
+        const rate = dt > 0 ? (ux - (this._uxPrev ?? ux)) / dt : 0;
+        this._uxPrev = ux;
+        this._roll = (this._roll || 0) + (rate - (this._roll || 0)) * (1 - Math.exp(-9 * dt));
+        const over = Math.min(1, Math.abs(this._roll) / 1.6) * (1 - c * 0.8) * g;
+        t.hip[1] += 0.05 * over;
+        t.lHand[1] += 0.12 * over; t.rHand[1] += 0.1 * over;
+        // The chest goes first, the hips and board follow it round.
+        t.torso[2] -= THREE.MathUtils.clamp(this._roll * 0.07, -0.16, 0.16) * g;
+        // Going straight he's still riding: weight working heel to toe and
+        // nose to tail, knees pumping, shoulders rolling against the hips.
+        // Slow, unevenly timed and strong, never a jiggle. Fades in a carve.
+        const flow = Math.min(1, this._vel.length() / 9) * g * (1 - c * 0.7) * (1 - m.charge);
+        const w1 = Math.sin(time * 1.55) + 0.5 * Math.sin(time * 2.43 + 1), w2 = Math.sin(time * 1.13 + 2) + 0.5 * Math.sin(time * 2.9);
+        t.hip[0] += w1 * 0.026 * flow; t.hip[2] += w2 * 0.028 * flow;
+        t.hip[1] -= (0.5 + 0.5 * Math.sin(time * 3.1 + w1)) * 0.035 * flow;
+        t.boardRot[2] -= w1 * 0.022 * flow;
+        t.torso[2] -= w1 * 0.045 * flow; t.torso[0] += w2 * 0.03 * flow;
+        t.twist += Math.sin(time * 1.55 - 0.7) * 0.085 * flow;
+        t.lHand[1] += w1 * 0.05 * flow; t.rHand[1] -= w1 * 0.055 * flow;
+        t.lHand[0] += w2 * 0.035 * flow; t.rHand[2] += w2 * 0.04 * flow;
+        // In the air: folds up as he floats over the top, reaches down for the
+        // snow on the way in. Arms work to hold him level, and pull in on a
+        // spin. (Grabs, flips and spins off an ollie set their own shape.)
+        this._airW = (this._airW || 0) + ((m.air ? 1 : 0) - (this._airW || 0)) * (1 - Math.exp(-7 * dt));
+        const aw = this._airW * (m.air ? 1 : 0);
+        if (aw > 0.01) {
+            const vy = this._vel.y, float = Math.max(0, 1 - Math.abs(vy) / 5), drop = Math.min(1, Math.max(0, -vy - 3) / 6);
+            const spin = Math.min(1, Math.abs(m.spinVel) / 5), free = 1 - spin;
+            if (!m.grab) {
+                this._holdT = 0;
+                t.board[1] += 0.07 * float * aw;
+                t.hip[1] += 0.05 * drop * aw;
+                t.boardRot[1] += 0.2 * float * free * aw * (m.fakie ? -1 : 1);      // a little style over the top
+                t.torso[2] -= 0.12 * float * aw;
+                const paddle = Math.sin(time * 5.2);
+                t.lHand[1] += (paddle * 0.09 * free + 0.12 * drop - 0.2 * spin) * aw;
+                t.rHand[1] += (-paddle * 0.09 * free + 0.14 * drop - 0.2 * spin) * aw;
+                t.lHand[0] += Math.cos(time * 5.2) * 0.07 * free * aw; t.rHand[0] -= Math.cos(time * 5.2) * 0.07 * free * aw;
+                t.lHand[2] += 0.26 * spin * aw; t.rHand[2] -= 0.26 * spin * aw;
+            } else {
+                // Holding a grab: he pulls on it, and the hand that's free sweeps.
+                // It builds from the moment he has hold of it, bones it out over
+                // the top, and eases as the snow comes up.
+                this._holdT = (this._holdT || 0) + dt;
+                const inn = Math.min(1, this._holdT / 0.35), pull = Math.sin(this._holdT * 3.4), sweep = Math.cos(this._holdT * 3.4);
+                const k = aw * inn;
+                t.torso[0] += pull * 0.09 * k; t.torso[2] -= (0.1 * float + pull * 0.05) * k;
+                t.twist += (0.14 * float - 0.1 * drop + sweep * 0.05) * k;
+                t.boardRot[1] += (0.16 * float + pull * 0.07) * k; t.boardRot[2] += sweep * 0.05 * k;
+                t.board[1] += (0.05 * float + pull * 0.015) * k;
+                for (const [hand, held] of [[t.lHand, p.lGrab], [t.rHand, p.rGrab]]) {
+                    if (held > 0.3) continue;
+                    hand[0] += sweep * 0.16 * k; hand[1] += (pull * 0.14 - 0.22 * drop) * k; hand[2] += pull * 0.12 * k;
+                }
+            }
+        }
         // Never perfectly still while riding: chatter from the snow scales
         // with speed, arms drift, the head bobs a touch.
         const sp = Math.min(1, this._vel.length() / 18) * g;
@@ -904,10 +964,10 @@ export class Rider {
         // he's strong, so he soaks up a landing in his legs rather than being
         // thrown around by it.
         const e = this._ext;
-        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 4.0; e.hip[2] = -acc.z * 1.6;
+        e.hip[0] = -acc.x * 1.6; e.hip[1] = -acc.y * 5.0; e.hip[2] = -acc.z * 1.6;
         e.torso[0] = -acc.z * 2.0; e.torso[1] = 0; e.torso[2] = acc.x * 2.0 - acc.y * 1.4;
         e.head[0] = -acc.z * 0.5; e.head[1] = 0; e.head[2] = acc.x * 0.4 - acc.y * 0.4;   // calm: eyes stay on the hill
-        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.2; e[h][1] = -acc.y * 0.25; e[h][2] = -acc.z * 0.2; }
+        for (const h of ['lHand', 'rHand']) { e[h][0] = -acc.x * 0.45; e[h][1] = -acc.y * 0.7; e[h][2] = -acc.z * 0.45; }
 
         // Copy everything that isn't sprung straight through.
         for (const k in t) {

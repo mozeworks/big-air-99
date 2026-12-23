@@ -66,7 +66,9 @@
     h2.hurt { color: #ff8a4a; }
 
     #trick { position: absolute; top: 24%; left: 0; right: 0; text-align: center; opacity: 0; transform: scale(.6) skewX(-8deg); transition: opacity .25s, transform .25s; }
-    #trick.pop { opacity: 1; transform: scale(1) skewX(-8deg); }
+    #trick.pop { opacity: 1; transform: scale(1) skewX(-8deg); animation: slam .34s cubic-bezier(.2,.9,.3,1); }
+    #trick.pop .pts { animation: slam .3s .1s cubic-bezier(.2,.9,.3,1) backwards; }
+    @keyframes slam { 0% { opacity: 0; transform: scale(2.3) rotate(-5deg) skewX(-8deg); } 55% { opacity: 1; transform: scale(.93) rotate(1.2deg) skewX(-8deg); } 100% { transform: scale(1) skewX(-8deg); } }
     #trick .name { font: italic 900 clamp(34px, 7vw, 76px)/1 Impact, 'Arial Black', sans-serif; color: #ffe14a; -webkit-text-stroke: 2px #1b1b1b; text-transform: uppercase; text-shadow: 4px 4px 0 #e8532b; }
     #trick .name.red { color: #ff3b30; text-shadow: 4px 4px 0 #000; }
     #trick .pts { font: italic 900 34px Impact, sans-serif; margin-top: 6px; }

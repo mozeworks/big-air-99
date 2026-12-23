@@ -47,7 +47,7 @@ export class BlobShadow {
         this.mesh.quaternion.copy(this._q);
         this.mesh.rotateZ(yaw);
         const fade = Math.max(0, 1 - height / 30);
-        this.mesh.material.opacity = fade;
+        this.mesh.material.opacity = fade * 0.5;     // the sun casts his real shadow; this just grounds him
         const s = 1 + height * 0.06;
         this.mesh.scale.set(0.9 * s, 1.9 * s, 1);
     }
@@ -63,8 +63,20 @@ function nearFade(material, near = 0.7, far = 2.2) {
     return material;
 }
 
+// A soft round grain, so points don't draw as hard squares.
+let grain = null;
+function grainTexture() {
+    if (grain) return grain;
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 1, 16, 16, 15);
+    r.addColorStop(0, '#fff'); r.addColorStop(0.45, 'rgba(255,255,255,0.85)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 32, 32);
+    return grain = new THREE.CanvasTexture(c);
+}
+
 export class Spray {
-    constructor(scene, max = 600) {
+    constructor(scene, max = 1500) {
         this.max = max;
         this.pos = new Float32Array(max * 3);
         this.vel = new Float32Array(max * 3);
@@ -72,7 +84,7 @@ export class Spray {
         this.next = 0;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-        this.points = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, sizeAttenuation: true, transparent: true, opacity: 0.9, depthWrite: false })));
+        this.points = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({ map: grainTexture(), color: 0xffffff, size: 0.1, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false })));
         this.points.frustumCulled = false;
         scene.add(this.points);
         for (let i = 0; i < max; i++) this.pos[i * 3 + 1] = -1e5;
@@ -109,7 +121,7 @@ export class Spray {
 }
 
 // Powder: soft round puffs that swell, hang in the air and fade, for deep
-// snow off the groomer. Spray's hard little squares read as confetti there.
+// snow, and the smoke off a hard carve or a landing.
 const powderVS = /* glsl */`
     attribute float age;              // 0 at birth .. 1 at death
     attribute float size;
@@ -267,7 +279,7 @@ export class Flurries {
         this.attr = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
         geo.setAttribute('position', this.attr);
         this.points = new THREE.Points(geo, nearFade(new THREE.PointsMaterial({
-            color: 0xffffff, size: 0.18, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false,
+            map: grainTexture(), color: 0xffffff, size: 0.2, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false,
         }), 1, 3.5));
         this.points.frustumCulled = false;
         this.points.visible = false;

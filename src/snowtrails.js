@@ -4,8 +4,8 @@ import { IS_POWDER } from './level.js';
 
 // Tracks in the snow. A top-down texture covers the whole hill (x across,
 // s down the fall line). The board, landings and wipeouts stamp into it on
-// the GPU, and the terrain shader reads it back as grooves lit by the sun:
-// the wall facing the sun brightens, the other falls into blue shade.
+// the GPU, and the terrain shader reads it back as grooves in the surface,
+// along with the corduroy and chop, so the sun lights them all.
 // Tracks stay for the whole session, so the hill gets tracked out run by run.
 //
 // Off the groomed run is untouched powder: tracks there cut much deeper,
@@ -14,7 +14,6 @@ import { IS_POWDER } from './level.js';
 const XE = 48;                          // half-width covered (ropes are at 40)
 const SPAN = S_MAX - S_MIN;
 const MAX_STAMPS = 512;
-const SUN = new THREE.Vector2(70, 110).normalize();   // sun direction in (x, s)
 
 const MARGIN = 0.12;                    // quad padding (m) so edge texels get their partial coverage
 
@@ -93,7 +92,7 @@ export class SnowTrails {
         this.uniforms = {
             trailTex: { value: this.rt.texture },
             trailTexel: { value: this.texel },
-            trailSun: { value: SUN },
+            trailMeters: { value: new THREE.Vector2(wpx / (4 * XE), h / (2 * SPAN)) },   // texel step -> slope
             trailHalfW: { value: IS_POWDER ? -5 : COURSE_HALF_WIDTH },   // powder starts here: everywhere, on that level
         };
         this.ghostTracks();
@@ -198,38 +197,66 @@ export class SnowTrails {
                     varying vec3 vTrailW;
                     uniform sampler2D trailTex;
                     uniform vec2 trailTexel;
-                    uniform vec2 trailSun;
                     uniform float trailHalfW;
                     // (Not the usual sin() one: this far from the origin it repeats in rows.)
-                    float trailHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`)
+                    float trailHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+                    uniform vec2 trailMeters;
+                    float snowNoise(vec2 p) {
+                        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                        return mix(mix(trailHash(i), trailHash(i + vec2(1, 0)), f.x), mix(trailHash(i + vec2(0, 1)), trailHash(i + vec2(1, 1)), f.x), f.y);
+                    }
+                    // Which way the noise slopes, about -1..1 each way.
+                    vec2 snowSlope(vec2 p) {
+                        float a = snowNoise(p);
+                        return vec2(snowNoise(p + vec2(0.35, 0.0)) - a, snowNoise(p + vec2(0.0, 0.35)) - a) / 0.35;
+                    }`)
                 .replace('#include <color_fragment>', `#include <color_fragment>
+                    vec2 tuv = vec2((vTrailW.x + ${XE.toFixed(1)}) / ${(2 * XE).toFixed(1)}, (-vTrailW.z - (${S_MIN.toFixed(1)})) / ${SPAN.toFixed(1)});
+                    float powder = smoothstep(trailHalfW + 0.5, trailHalfW + 3.0, abs(vTrailW.x));
+                    float cut = texture2D(trailTex, tuv).r;
+                    // Light goes a little blue down in a track.
+                    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.80, 0.87, 0.98), clamp(cut * mix(0.6, 1.0, powder), 0.0, 1.0));`)
+                .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
                     {
-                        vec2 tuv = vec2((vTrailW.x + ${XE.toFixed(1)}) / ${(2 * XE).toFixed(1)}, (-vTrailW.z - (${S_MIN.toFixed(1)})) / ${SPAN.toFixed(1)});
-                        float powder = smoothstep(trailHalfW + 0.5, trailHalfW + 3.0, abs(vTrailW.x));
-                        float t = texture2D(trailTex, tuv).r;
-                        float gx = texture2D(trailTex, tuv + vec2(trailTexel.x, 0.0)).r - texture2D(trailTex, tuv - vec2(trailTexel.x, 0.0)).r;
-                        float gs = texture2D(trailTex, tuv + vec2(0.0, trailTexel.y)).r - texture2D(trailTex, tuv - vec2(0.0, trailTexel.y)).r;
-                        float deep = mix(1.0, 2.2, powder);
-                        // Lit wall / shaded wall of the groove.
-                        float lit = dot(vec2(gx, gs), trailSun) * 1.6 * deep;
-                        vec3 shade = vec3(0.74, 0.82, 0.98);
-                        diffuseColor.rgb *= mix(vec3(1.0), shade, clamp(t * 0.7 * deep - lit, 0.0, 0.75));
-                        diffuseColor.rgb += clamp(lit, 0.0, 0.25) * vec3(0.9, 0.95, 1.0);
-                        // Fresh powder is a touch brighter and bluer than packed groomer.
-                        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 1.05, 1.1), powder * (1.0 - t));
+                        // The snow's relief, as a slope (rise per meter in x and z).
+                        vec3 nw = inverseTransformDirection(normal, viewMatrix);
+                        float dist = length(cameraPosition - vTrailW);
+                        vec2 w = vTrailW.xz, slope = vec2(0.0);
+                        // How much of the groomer's work is left here.
+                        float wear = smoothstep(0.24, 0.62, snowNoise(w * vec2(0.35, 0.12) + 20.0) * 0.75 + snowNoise(w * vec2(1.3, 0.5)) * 0.25);
+                        // Wind and traffic: soft swells, then chop and crumbs up close.
+                        slope += snowSlope(w * vec2(0.42, 0.3)) * mix(0.10, 0.20, powder);
+                        slope += snowSlope(w * 2.1 + 7.0) * mix(0.10, 0.06, powder) * smoothstep(70.0, 25.0, dist);
+                        slope += snowSlope(w * 8.5 + 3.0) * mix(0.13 + 0.12 * (1.0 - wear), 0.06, powder) * smoothstep(24.0, 7.0, dist);
+                        // Corduroy off the groomer: ribs down the fall line, in passes
+                        // five meters wide.
+                        float lane = w.x / 5.2 + 0.06 * snowNoise(vec2(3.0, w.y * 0.05));
+                        float rib = (w.x + 0.05 * snowNoise(vec2(floor(lane) * 7.0, w.y * 0.35))) / 0.09;
+                        float seen = 1.0 - smoothstep(0.22, 0.6, fwidth(rib));
+                        float groomed = (1.0 - powder) * smoothstep(0.62, 0.8, nw.y) * (1.0 - smoothstep(0.02, 0.22, cut));
+                        slope.x += 0.34 * sin(rib * 6.2832) * seen * mix(0.08, 1.0, wear) * groomed;
+                        // The little windrow left between two passes.
+                        float seam = (fract(lane) - 0.5) * 5.2;
+                        slope.x += -seam * 5.0 * exp(-seam * seam * 55.0) * groomed * smoothstep(60.0, 20.0, dist);
+                        // Tracks: real grooves, lit by the same sun as everything else.
+                        vec2 g = vec2(texture2D(trailTex, tuv + vec2(trailTexel.x, 0.0)).r - texture2D(trailTex, tuv - vec2(trailTexel.x, 0.0)).r,
+                                      texture2D(trailTex, tuv + vec2(0.0, trailTexel.y)).r - texture2D(trailTex, tuv - vec2(0.0, trailTexel.y)).r);
+                        slope += vec2(-g.x, g.y) * trailMeters * mix(0.13, 0.36, powder);
+                        // (Relief is for snow you look down on, not rock faces.)
+                        slope *= smoothstep(0.25, 0.6, nw.y);
+                        normal = normalize((viewMatrix * vec4(normalize(nw - vec3(slope.x, 0.0, slope.y)), 0.0)).xyz);
                     }`)
                 .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                     {
-                        // Sparkle: tiny glints that flick on and off as the camera moves.
+                        // Sparkle: tiny round glints that flick on and off as the camera moves.
                         vec3 vd = normalize(cameraPosition - vTrailW);
-                        vec2 cell = floor(vTrailW.xz * 22.0);
+                        vec2 at = vTrailW.xz * 60.0, cell = floor(at);
                         // The view part is scaled so it can't cancel out a step
                         // of the cell part, which drew rows of glints.
                         float h = trailHash(cell + 17.0 * floor(vd.xz * 40.0));
                         float dist = length(cameraPosition - vTrailW);
-                        float glint = step(0.9975, h) * smoothstep(40.0, 6.0, dist) * smoothstep(0.15, 0.4, vd.y);
-                        float pw = smoothstep(trailHalfW + 0.5, trailHalfW + 3.0, abs(vTrailW.x));
-                        totalEmissiveRadiance += glint * mix(0.35, 0.8, pw) * vec3(0.9, 0.95, 1.0);
+                        float glint = step(0.9975, h) * smoothstep(0.5, 0.2, length(at - cell - 0.5)) * smoothstep(16.0, 4.0, dist);
+                        totalEmissiveRadiance += glint * mix(0.6, 0.9, powder) * vec3(0.9, 0.95, 1.0);
                     }`);
         };
         material.needsUpdate = true;

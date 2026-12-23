@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Big Air '99 sound board</title>
+<style>
+    :root { --ink: #16203a; --snow: #f3f7fd; --line: #cfdaec; --dim: #55648a; --hot: #d8431c; --sun: #ffe14a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--snow); color: var(--ink); font: 15px/1.4 Verdana, sans-serif; }
+    header { position: sticky; top: 0; z-index: 2; background: var(--ink); color: #fff; padding: 12px 16px; display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
+    h1 { margin: 0; font: italic 900 24px/1 Impact, 'Arial Black', sans-serif; }
+    #now { font-size: 13px; color: #c9d6f2; min-height: 1.4em; }
+    #wave { grid-column: 1 / -1; width: 100%; height: 44px; display: block; }
+    main { max-width: 860px; margin: 0 auto; padding: 4px 16px 40px; }
+    h2 { font: italic 900 20px/1.1 Impact, 'Arial Black', sans-serif; margin: 26px 0 4px; }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--line); align-items: center; }
+    .name { font-weight: bold; }
+    .desc { font-size: 13px; color: var(--dim); }
+    .play { display: flex; gap: 8px; }
+    button { font: bold 14px Verdana, sans-serif; color: var(--ink); cursor: pointer; border: 2px solid var(--ink); background: #fff; min-height: 42px; padding: 0 14px; border-radius: 4px; }
+    button:hover { background: #e3ebf8; }
+    button:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+    button.new { background: var(--sun); }
+    button.new:hover { background: #ffd400; }
+    button.on { background: var(--hot); border-color: var(--hot); color: #fff; }
+    #stop { color: #fff; background: none; border-color: #fff; min-height: 36px; }
+    #stop:hover { background: #ffffff22; }
+    .pick { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+    .pick label { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+    .pick input { accent-color: var(--hot); width: 16px; height: 16px; margin: 0; }
+    .note { grid-column: 1 / -1; display: grid; gap: 4px; font-size: 13px; }
+    .note[hidden] { display: none; }
+    .note label { font-weight: bold; }
+    .note textarea { font: 15px/1.4 Verdana, sans-serif; color: var(--ink); background: #fff; width: 100%; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 4px; resize: vertical; }
+    .note textarea::placeholder { color: var(--dim); }
+    .note textarea:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+    .saved { color: var(--dim); min-height: 1.4em; }
+    @media (max-width: 460px) { .row { grid-template-columns: 1fr; } .play button { flex: 1; } }
+</style>
+</head>
+<body>
+<header>
+    <h1>BIG AIR '99 SOUND BOARD</h1>
+    <button id="stop">Stop</button>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <div id="now" role="status">Click a sound to hear it.</div>
+</header>
+<main id="list"></main>
+<script type="module">
+import { Sound as Old } from './audio-old.js';
+import { Sound as New } from '../src/audio.js';
+
+// A stand-in for the player, for the sounds that follow him every frame.
+const rider = (state, o = {}) => ({ state, speed: 18, lean: 0, rail: { speed: 14, balance: 0, r: {} }, ...o });
+// Runs fn(sound, seconds) every frame for `secs`.
+const run = (secs, fn) => ({ secs, fn });
+const turning = t => 0.55 * Math.sin(t * 2.2);
+
+const log = { secs: 3, start: s => s.railOn(true), fn: s => s.update(rider('rail', { rail: { speed: 12, balance: 0, r: { log: true } } }), {}), end: s => s.railOff(true) };
+const LIST = [
+    ['Reworked from your notes', true, [
+        ['Board snapping', 'Stress building, then one quick, final snap', s => s.snap()],
+        ['Board snapping in a crash', 'How the game plays it: the hit and the break together', s => { s.crash('tree', 0.8, false); s.snap(true); }],
+    ]],
+    ['Board and snow, done', null, [
+        ['Sketchy landing', '', s => s.land(10, 'sketchy')],
+        ['Heavy landing', '', s => s.land(14, 'heavy')],
+        ['Ollie', 'A full pop off the snow', s => s.pop(1)],
+        ['Small ollie', 'A quick tap', s => s.pop(0.2)],
+        ['Clean landing', '', s => s.land(7, 'clean')],
+        ['Board twirl', 'Drop-in, and starting a butter', s => s.swish(0.8)],
+        ['Board set down', 'Drop-in', s => s.boardDown()],
+        ['Log: on, slide, off', 'Deep Powder', log],
+        ['Snowball hits', '', s => s.splat()],
+        ['Avalanche breaks loose', 'Best on headphones', s => s.slab()],
+    ]],
+    ['Animals and people, done', null, [
+        ['Dog barks', '', s => s.bark(3)],
+        ['Deer bolts', 'Snorts, then bounds away', s => s.deer()],
+        ['Bear yelps', '', s => s.bearYelp()],
+        ['Announcer talking', 'Tex on the mic', s => s.babble(2.2)],
+        ['Rider yells "hey"', '', s => s.hey()],
+        ['Ski patrol whistle', '', s => s.patrol()],
+        ['Eating the energy bar', 'Blizzard camp', s => s.munch()],
+    ]],
+    ['Points and finish, done', null, [
+        ['Good trick, x5 combo', 'The good trick you liked, with the hill answering', s => s.trick(1700, 5)],
+        ['Finish line', 'Crossing under the arch', s => s.cheer()],
+    ]],
+    ['Kept from round 1', null, [
+        ['Small trick', 'Under 700 points', s => s.trick(400, 1)],
+        ['Good trick', '700 to 2,500 points', s => s.trick(1700, 1)],
+        ['Huge trick', 'Over 2,500 points', s => s.trick(5000, 3)],
+        ['Riding straight', '', run(4, s => s.update(rider('ride'), {}))],
+        ['Carving', '', run(6, (s, t) => { const lean = turning(t); s.update(rider('ride', { lean }), { left: lean > 0.1, right: lean < -0.1 }); })],
+        ['Braking', '', run(2.5, s => s.update(rider('ride', { speed: 14 }), { down: true }))],
+        ['In the air', '', run(3, s => s.update(rider('air', { speed: 24 }), {}))],
+        ['Rail: on, grind, off', '', { secs: 3, start: s => s.railOn(), fn: (s, t) => s.update(rider('rail', { rail: { speed: 14, balance: 0.3 * Math.sin(t * 3), r: {} } }), {}), end: s => s.railOff() }],
+        ['Barrel or stump bonk', '', s => s.bonk(1, true)],
+        ['Strapping in', '', s => s.strapIn()],
+        ['Light crash', '', s => s.crash('fall', 0.2, false)],
+        ['Bad crash', '', s => s.crash('fall', 0.8, false)],
+        ['Hospital crash', '', s => s.crash('fall', 1, true)],
+        ['Hitting a tree', '', s => s.crash('tree', 0.8, false)],
+        ['Rescue snowmobile', '', { secs: 4, start: s => s.engine('snowmobile'), fn: (s, t) => s.engineLevel(1, Math.max(0, Math.sin(t * 1.5))), end: s => s.engine(null) }],
+        ['Rescue helicopter', '', { secs: 4, start: s => s.engine('helicopter'), fn: s => s.engineLevel(1), end: s => s.engine(null) }],
+        ['Bear attacks', '', s => s.bear()],
+        ['Fighting the bear', '', s => s.struggle()],
+        ['Board to the head', '', s => s.clobber()],
+        ['Bear goes down', '', s => s.bearDeath()],
+        ['Avalanche chasing you', '', { secs: 5, fn: (s, t) => s.avalanche(Math.min(1, 0.2 + t / 5)), end: s => s.avalanche(0) }],
+        ['Blizzard wind', '', { secs: 5, fn: (s, t) => s.storm(Math.min(1, t)), end: s => s.storm(0) }],
+    ]],
+];
+
+const $ = id => document.getElementById(id);
+let ctx = null, timer = 0, button = null, scope = null, playId = 0;
+
+function stop() {
+    playId++;
+    clearInterval(timer);
+    ctx?.close();
+    ctx = scope = null;
+    button?.classList.remove('on');
+    button = null;
+}
+// A fresh sound engine for each click, so nothing hangs over from the last.
+async function play(Kind, what, btn, label) {
+    stop();
+    const id = playId;
+    ctx = new AudioContext();
+    button = btn;
+    btn.classList.add('on');
+    $('now').textContent = label;
+    const s = new Kind();
+    s.muted = false;                       // the game's own mute doesn't apply here
+    s.init(ctx);
+    scope = ctx.createAnalyser();
+    scope.fftSize = 2048;
+    s.master.connect(scope);
+    await ctx.resume();
+    if (id !== playId) return;
+    const job = typeof what === 'function' ? { secs: 0, start: what } : what;
+    job.start?.(s);
+    if (!job.fn) return;
+    const t0 = ctx.currentTime;
+    timer = setInterval(() => {
+        const t = ctx.currentTime - t0;
+        if (t < job.secs) return job.fn(s, t);
+        clearInterval(timer);
+        s.update(rider('ready', { speed: 0 }), {}, true);
+        job.end?.(s);
+    }, 16);
+}
+
+const NOTES = 'soundboard.notes3', KEY = 'soundboard.picks3';
+let picks = {}, notes = {};
+try { picks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { }
+try { notes = JSON.parse(localStorage.getItem(NOTES)) || {}; } catch { }
+const save = (key, what) => { try { localStorage.setItem(key, JSON.stringify(what)); return true; } catch { return false; } };
+const NEEDS = ['Both are bad', 'Needs work'];
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+for (const [title, both, sounds] of LIST) {
+    $('list').append(el('h2', '', title));
+    for (const [name, desc, what] of sounds) {
+        const row = el('div', 'row'), text = el('div'), buttons = el('div', 'play'), pick = el('div', 'pick');
+        text.append(el('div', 'name', name));
+        if (desc) text.append(el('div', 'desc', desc));
+        for (const [label, Kind] of both ? [['Old', Old], ['New', New]] : [['Play', New]]) {
+            const b = el('button', label === 'New' ? 'new' : '', label);
+            b.setAttribute('aria-label', `${label}: ${name}`);
+            b.onclick = () => play(Kind, what, b, both ? `${name} (${label.toLowerCase()})` : name);
+            buttons.append(b);
+        }
+        // What to fix, in his words: a box under anything marked as needing work.
+        const id = 'note-' + name.replace(/\W+/g, '-'), note = el('div', 'note');
+        const ask = el('label', '', 'How should it sound?'), box = el('textarea'), saved = el('span', 'saved');
+        ask.htmlFor = box.id = id;
+        box.rows = 3; box.value = notes[name] || '';
+        box.placeholder = 'Too long? Too soft? More like a...';
+        saved.setAttribute('role', 'status');
+        if (box.value) saved.textContent = 'Saved';
+        box.oninput = () => { notes[name] = box.value; saved.textContent = save(NOTES, notes) ? 'Saved' : 'Could not save. Paste this in the chat instead.'; };
+        note.append(ask, box, saved);
+        // Done sounds start as kept.
+        const now = picks[name] ?? (both === null ? 'Keep it' : '');
+        note.hidden = !NEEDS.includes(now);
+        for (const choice of both ? ['Old is better', 'New is better', 'Both are bad'] : ['Keep it', 'Needs work']) {
+            const l = el('label'), r = el('input');
+            r.type = 'radio'; r.name = name; r.checked = now === choice;
+            r.onchange = () => { picks[name] = choice; save(KEY, picks); note.hidden = !NEEDS.includes(choice); if (!note.hidden) box.focus(); };
+            l.append(r, choice);
+            pick.append(l);
+        }
+        row.append(text, buttons, pick, note);
+        $('list').append(row);
+    }
+}
+$('stop').onclick = () => { stop(); $('now').textContent = 'Stopped.'; };
+
+const cv = $('wave'), g = cv.getContext('2d'), data = new Uint8Array(2048);
+let quiet = 0;
+(function draw() {
+    requestAnimationFrame(draw);
+    const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+    g.strokeStyle = '#ffe14a'; g.lineWidth = 2 * devicePixelRatio;
+    g.beginPath();
+    let peak = 0;
+    if (scope) scope.getByteTimeDomainData(data); else data.fill(128);
+    for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        peak = Math.max(peak, Math.abs(v));
+        g.lineTo(i / (data.length - 1) * w, h / 2 - v * h / 2 * 0.95);
+    }
+    g.stroke();
+    // Let the button go once it has died away.
+    quiet = peak > 0.012 ? 0 : quiet + 1;
+    if (quiet > 45 && button && ctx?.currentTime > 1) { button.classList.remove('on'); button = null; }
+})();
+window.__board = { LIST, Old, New, play, stop };
+</script>
+</body>
+</html>

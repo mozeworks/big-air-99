@@ -10,7 +10,7 @@ import { IS_BIGAIR, IS_PIPE, IS_POWDER } from './level.js';
 import { powderRelief, plantTrees, CLIFFS, cliffEdge, cliffDrop, LOGS, STUMPS } from './powder.js';
 import { buildRedwoods, buildLogs, buildStumps, buildCliffRock } from './redwoods.js';
 import { AD_ASPECT, drawAd } from './billboard.js';
-import { SKY_LOW } from './fx.js';
+import { buildRange, pineGeometry } from './scenery.js';
 
 const W = COURSE_HALF_WIDTH;
 const X_EXTENT = 70;
@@ -155,8 +155,8 @@ function buildTerrainMesh(trees) {
                 c.copy(BERM);
                 if (n.y < 0.62) c.lerp(ROCK, Math.min(1, (0.62 - n.y) * 4));
             } else {
-                // Groomed corduroy: alternate faint bands every couple meters.
-                c.copy(Math.floor(s / 2) % 2 ? SNOW : SNOW_SHADE);
+                // Groomed. The corduroy itself is in the snow shader.
+                c.copy(SNOW);
                 const n = normalAt(x, -s);
                 if (n.y < 0.5) c.copy(ROCK);
                 if (s > LIP_S - 0.9 && s < LIP_S + 0.05) c.copy(LIP_DYE);
@@ -203,8 +203,10 @@ function buildTerrainMesh(trees) {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, p), 1));
     geo.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: !IS_POWDER, emissive: IS_POWDER ? 0x1c222c : 0 });   // deep snow: soft curves, and bright
-    return new THREE.Mesh(geo, mat);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: IS_POWDER ? 0x0c1016 : 0 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.ground = true;     // catches shadows, casts none
+    return mesh;
 }
 
 const POWDER_SHADE = new THREE.Color(0x9fb4dc);
@@ -218,11 +220,10 @@ function powderColor(c, x, s, ds, shade) {
     }
 }
 
-// How much each bit of snow is in the shade of the redwoods, 0..1: the long
-// shadows they throw back up the hill, and the hollow round each trunk.
+// How much each bit of snow is in the hollow round a tree trunk, 0..1.
+// (The shadows they throw are real ones: see scenery.js.)
 function treeShade(trees, cols, rows, ds) {
     const out = new Float32Array(cols * rows);
-    const SX = -0.54, SZ = -0.84;      // away from the sun, in (x, s)
     const dab = (x, s, r, k) => {
         const c0 = Math.ceil(x - r + X_EXTENT), c1 = Math.floor(x + r + X_EXTENT);
         for (let c = Math.max(0, c0); c <= Math.min(cols - 1, c1); c++) for (let i = Math.max(0, Math.ceil((s - r - S_MIN) / ds)); i <= Math.min(rows - 1, (s + r - S_MIN) / ds); i++) {
@@ -233,11 +234,6 @@ function treeShade(trees, cols, rows, ds) {
     for (const t of trees) {
         if (!t.r) { dab(t.x, -t.z, 2.2 * t.scale, 0.5); continue; }
         dab(t.x, -t.z, t.r + 1.5, 0.75);
-        const len = t.h * 0.7;
-        for (let d = t.r; d < len; d += 0.6) {
-            const u = d / len, crown = u > 0.42;
-            dab(t.x + SX * d, -t.z + SZ * d, crown ? (2.6 + t.r * 1.5) * (1.25 - u) * 1.1 + 0.4 : t.r * (1 - u * 0.5) + 0.6, crown ? 0.42 : 0.6);
-        }
     }
     return out;
 }
@@ -263,44 +259,27 @@ function placeTrees() {
     return trees;
 }
 
-// Low-poly pines, instanced.
+// Pines, instanced: a few different ones, turned and stretched.
 function buildTrees(scene, trees) {
-    const foliageGeo = new THREE.BufferGeometry();
-    const parts = [
-        new THREE.ConeGeometry(1.9, 3.2, 6).translate(0, 2.8, 0),
-        new THREE.ConeGeometry(1.5, 2.8, 6).translate(0, 4.4, 0),
-        new THREE.ConeGeometry(1.0, 2.4, 6).translate(0, 5.9, 0),
-    ];
-    const merged = mergeGeometries(parts);
-    foliageGeo.copy(merged);
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.3, 1.6, 5).translate(0, 0.8, 0);
-
-    const foliage = new THREE.InstancedMesh(foliageGeo, new THREE.MeshLambertMaterial({ color: 0x1f4a33, flatShading: true }), trees.length);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x4a3222, flatShading: true }), trees.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
-    trees.forEach((t, i) => {
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.x * 13.7);
-        sc.setScalar(t.scale);
-        m.compose(new THREE.Vector3(t.x, t.y - 0.3, t.z), q, sc);
-        foliage.setMatrixAt(i, m);
-        trunks.setMatrixAt(i, m);
-    });
-    scene.add(foliage, trunks);
-}
-
-function mergeGeometries(geos) {
-    const out = new THREE.BufferGeometry();
-    const nonIndexed = geos.map(g => g.toNonIndexed());
-    const total = nonIndexed.reduce((n, g) => n + g.attributes.position.count, 0);
-    const pos = new Float32Array(total * 3);
-    let o = 0;
-    for (const g of nonIndexed) {
-        pos.set(g.attributes.position.array, o);
-        o += g.attributes.position.array.length;
+    const KINDS = 3;
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const bark = new THREE.MeshLambertMaterial({ color: 0x4a3a2e });
+    const trunkGeo = new THREE.CylinderGeometry(0.05, 0.2, 6, 7).translate(0, 2.4, 0);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (let kind = 0; kind < KINDS; kind++) {
+        const some = trees.filter((_, i) => i % KINDS === kind);
+        if (!some.length) continue;
+        const foliage = new THREE.InstancedMesh(pineGeometry(5 + kind * 31), mat, some.length);
+        const trunks = new THREE.InstancedMesh(trunkGeo, bark, some.length);
+        some.forEach((t, i) => {
+            q.setFromAxisAngle(up, t.x * 13.7);
+            sc.set(t.scale, t.scale * (1 + 0.25 * hash(t.x, t.z)), t.scale);
+            m.compose(p.set(t.x, t.y - 0.3, t.z), q, sc);
+            foliage.setMatrixAt(i, m);
+            trunks.setMatrixAt(i, m);
+        });
+        scene.add(foliage, trunks);
     }
-    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    out.computeVertexNormals();
-    return out;
 }
 
 function buildFlags(scene) {
@@ -771,42 +750,6 @@ function buildTube(scene) {
     }
 }
 
-function buildBackdrop(sky) {
-    // Distant peaks in a ring around the camera. They hang on the sky, which
-    // travels with it: the run drops far enough that peaks left in place end up
-    // floating overhead. Not fogged, so they read through the haze.
-    const mat = new THREE.MeshLambertMaterial({ color: 0x8fa3c4, flatShading: true, fog: false });
-    const cap = new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true, fog: false });
-    // Their feet fade into the bottom of the sky, so no edge shows below them.
-    const haze = { value: new THREE.Color(SKY_LOW) }, tint = { value: sky.material.color };   // tint: the weather's
-    for (const m of [mat, cap]) m.onBeforeCompile = sh => {
-        Object.assign(sh.uniforms, { haze, tint });
-        sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float vUp;\nvoid main() {')
-            .replace('#include <project_vertex>', '#include <project_vertex>\nvUp = (modelMatrix * vec4(transformed, 1.0)).y - cameraPosition.y;');
-        sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform vec3 haze, tint;\nvarying float vUp;\nvoid main() {')
-            .replace('#include <opaque_fragment>', 'outgoingLight = mix(haze * tint, outgoingLight, smoothstep(-100.0, 25.0, vUp));\n#include <opaque_fragment>');
-    };
-    let seed = 3;
-    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const SNOW = 0.36;   // how much of each peak, from the top, is snow
-    for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2 + rand() * 0.2;
-        const dist = 620 + rand() * 260;
-        const h = 140 + rand() * 220;
-        const r = 120 + rand() * 120;
-        const cx = Math.sin(a) * dist, cz = Math.cos(a) * dist;
-        const sides = 5 + Math.floor(rand() * 3), capH = h * SNOW, rockH = h - capH;
-        // The rock stops where the snow starts. Overlapping them, this far off,
-        // speckles: the two surfaces land on the same depth.
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(r * SNOW, r, rockH, sides).translate(0, -capH / 2, 0), mat);
-        base.position.set(cx, -160 + h / 2, cz);
-        base.rotation.y = rand() * 6;
-        base.add(new THREE.Mesh(new THREE.ConeGeometry(r * SNOW, capH, sides, 1, true).translate(0, rockH / 2, 0), cap));
-        sky.add(base);
-    }
-    return [mat, cap];
-}
-
 export function buildCourse(scene, sky) {
     const trees = placeTrees();
     const terrain = buildTerrainMesh(trees);
@@ -823,7 +766,7 @@ export function buildCourse(scene, sky) {
     const rails = IS_PIPE ? [] : IS_POWDER ? buildLogs(scene, LOGS, heightAt) : [buildRail(scene, RAIL), buildRail(scene, DECK_RAIL, 0xffd21f)];
     const barrels = new Barrels(scene, heightAt, normalAt, BOUNDS);
     if (IS_BIGAIR) buildTube(scene);
-    const peaks = buildBackdrop(sky);
+    const peaks = buildRange(sky);
 
     // Bucket trees by downhill distance for cheap collision checks.
     const buckets = new Map();

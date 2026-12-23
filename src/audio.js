@@ -1,3 +1,4 @@
+import { FOLEY, render } from './foley.js';
 import { IS_POWDER } from './level.js';
 
 // All sound is synthesized with WebAudio — no sample files. Continuous
@@ -28,9 +29,11 @@ export class Sound {
         // (otherwise the last snow hiss would play on forever).
         if (typeof document !== 'undefined' && ctx.suspend) {
             document.addEventListener('visibilitychange', () => {
+                if (ctx.state === 'closed') return;
                 if (document.hidden) ctx.suspend(); else ctx.resume();
             });
         }
+        this.buffers = {}; this.takes = {};      // foley.js sounds, and which take played last
         this.master = c.createGain();
         this.master.gain.value = this.muted ? 0 : 0.8;
         // Gentle limiter so stacked hits don't clip.
@@ -50,6 +53,9 @@ export class Sound {
         this.edge = this.loop('bandpass', 2600, 1.1);
         this.crunch = this.loop('bandpass', 520, 1.6);
         this.chatter = this.loop('bandpass', 3400, 9);
+        // Snow breaking under a flat board: a loop of thousands of tiny
+        // cracks, not a hiss.
+        this.grit = this.loop('highpass', 900, 0.5, this.grains(c));
         this.lastTurn = 0;
         // Wind: lowpassed noise.
         this.wind = this.loop('lowpass', 500, 0.7);
@@ -73,12 +79,26 @@ export class Sound {
         // Blizzard: wind howling, its pitch wandering with the gusts.
         this.gale = this.loop('bandpass', 420, 2.2);
         this.roar = this.loop('bandpass', 420, 0.5);
+        if (!c.startRendering) this.warm();      // not for an offline render
     }
 
-    loop(type, freq, q) {
+    // Three seconds of dry cracks, each a few milliseconds of dying noise,
+    // most of them faint and a few sharp.
+    grains(c) {
+        const n = c.sampleRate * 3, buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+        for (let k = 0; k < 1500; k++) {
+            const at = Math.floor(Math.random() * n), len = Math.floor(c.sampleRate * (0.002 + Math.random() * 0.009)), a = 0.08 + 0.8 * Math.random() ** 5;
+            let lp = 0;
+            const soft = 0.25 + Math.random() * 0.6;
+            for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * soft; d[(at + i) % n] += lp * a * (1 - i / len) ** 2; }
+        }
+        return buf;
+    }
+
+    loop(type, freq, q, buffer = this.noise) {
         const c = this.ctx;
         const src = c.createBufferSource();
-        src.buffer = this.noise; src.loop = true;
+        src.buffer = buffer; src.loop = true;
         const filter = c.createBiquadFilter();
         filter.type = type; filter.frequency.value = freq; filter.Q.value = q;
         const gain = c.createGain(); gain.gain.value = 0;
@@ -125,6 +145,9 @@ export class Sound {
         this.edge.filter.frequency.setTargetAtTime(1900 + sp * 2400 + bite * 900, t, 0.08);
         this.crunch.gain.gain.setTargetAtTime(cut * 0.3 * (0.6 + Math.random() * 0.8), t, 0.04);
         this.crunch.filter.frequency.setTargetAtTime(380 + sp * 500, t, 0.08);
+        // The breaking snow: only while he's running straight. Carving and
+        // braking are better without it (Jeremy's pick, 2026-12-22).
+        this.set(this.grit, onSnow ? 0.1 * sp * Math.max(0, 1 - carve * 4) * (1 - brake) * (IS_POWDER ? 0.45 : 1) : 0, (700 + sp * 900) * (IS_POWDER ? 0.5 : 1));
         // Fast, hard turn: the edge starts to chatter.
         const chat = Math.max(0, bite * sp - 0.45) * 2;
         this.chatter.gain.gain.setTargetAtTime(onSnow && !IS_POWDER ? chat * 0.05 * (0.4 + Math.random()) : 0, t, 0.05);
@@ -145,22 +168,68 @@ export class Sound {
         const t = this.ctx.currentTime;
         const sp = on ? Math.min(1, p.rail.speed / 18) : 0;
         const bal = on ? Math.abs(p.rail.balance) : 0;           // scraping harder when you're off-balance
-        const wood = on && p.rail.r.log;                          // a log: no ring to it, just the scrape
+        const wood = on && p.rail.r.log;                          // a log: no ring to it, just bark catching and a hollow knock
         const level = on ? 0.5 + sp * 0.4 + bal * 0.3 : 0;
+        if (wood || this.logDrag) {
+            this.logDrag ??= this.loop('lowpass', 4200, 0.5, this.foleyBuffer('logDrag', 0));
+            this.set(this.logDrag, wood ? level * (0.45 + Math.random() * 0.15) : 0, 2200 + sp * 2600);
+        }
         this.grindPhase += 0.016 * (3 + sp * 5);
         this.grindBank.forEach((b, i) => {
             const chatter = 0.45 + Math.random() * 0.9;
-            b.gain.gain.setTargetAtTime(level * (wood ? 0.02 : 0.28 - i * 0.04) * chatter, t, 0.025);
+            b.gain.gain.setTargetAtTime(level * (wood ? 0 : 0.28 - i * 0.04) * chatter, t, 0.025);
             b.filter.frequency.setTargetAtTime(b.f * (0.85 + sp * 0.5) * (1 + Math.sin(this.grindPhase + i * 1.7) * 0.04), t, 0.05);
         });
-        this.grindGrit.gain.gain.setTargetAtTime(level * (wood ? 0.16 : 0.1) * (0.3 + Math.random()), t, 0.02);
-        this.grindRumble.gain.gain.setTargetAtTime(level * 0.28 * (0.7 + Math.random() * 0.6), t, 0.04);
+        this.grindGrit.gain.gain.setTargetAtTime(level * (wood ? 0 : 0.1) * (0.3 + Math.random()), t, 0.02);
+        this.grindRumble.gain.gain.setTargetAtTime(level * (wood ? 0.08 : 0.28) * (0.7 + Math.random() * 0.6), t, 0.04);
         // Stick-slip screech: wavers in and out, a touch sharper when balance is shaky.
         const slip = Math.max(0, Math.sin(this.grindPhase * 1.3) + Math.sin(this.grindPhase * 3.1 + 1) * 0.6);
         this.screech.forEach((o, i) => {
             o.g.gain.setTargetAtTime(on && !wood ? level * 0.012 * slip * (0.6 + Math.random() * 0.8) : 0, t, 0.03);
             o.o.frequency.setTargetAtTime((1700 + sp * 1300 + bal * 400 + i * 41) * (1 + Math.sin(this.grindPhase * 2 + i) * 0.015), t, 0.04);
         });
+    }
+
+    // A sound from foley.js. at: seconds from now; rate: speed and pitch;
+    // pan -1..1; low: muffled above this many Hz;
+    // from: seconds to skip. Returns its gain node.
+    foley(name, gain, { at = 0, rate = 1, pan = 0, low = 0, from = 0 } = {}) {
+        if (!this.ctx) return null;
+        const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
+        // Any take but the last one.
+        const n = FOLEY[name][1], last = this.takes[name] ?? -1;
+        const v = this.takes[name] = n > 1 ? (last + 1 + Math.floor(Math.random() * (n - 1))) % n : 0;
+        src.buffer = this.foleyBuffer(name, v);
+        src.playbackRate.value = rate;
+        g.gain.value = gain;
+        let out = src.connect(g);
+        if (low) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; f.Q.value = 0.5; out = out.connect(f); }
+        if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; out = out.connect(p); }
+        out.connect(this.master);
+        src.start(this.now + at, from);
+        return g;
+    }
+
+    foleyBuffer(name, v) {
+        const key = name + v;
+        if (!this.buffers[key]) {
+            const d = render(name, v, this.ctx.sampleRate), b = this.ctx.createBuffer(1, d.length, this.ctx.sampleRate);
+            b.copyToChannel(d, 0);
+            this.buffers[key] = b;
+        }
+        return this.buffers[key];
+    }
+
+    // Work them all out ahead of time, a few milliseconds here and there, so
+    // the first ollie doesn't cost a frame.
+    warm() {
+        const todo = Object.entries(FOLEY).flatMap(([name, [, n]]) => Array.from({ length: n }, (_, v) => [name, v]));
+        const next = () => {
+            if (!todo.length) return;
+            this.foleyBuffer(...todo.shift());
+            setTimeout(next, 30);
+        };
+        setTimeout(next, 30);
     }
 
     // ---------------------------------------------------------------- one-shots
@@ -228,35 +297,23 @@ export class Sound {
 
     get now() { return this.ctx.currentTime; }
 
-    // The ollie: the tail snapping off the snow. `power` 0..1 is how loaded
-    // the pop was. Layers: a woody knock, the deck flexing and ringing, snow
-    // popping loose, the leg push, and air whipping past as he leaves.
+    // The ollie: tail loading, deck cracking off the snow, legs driving.
+    // `power` 0..1 is how loaded it was; a quick tap is its own, smaller sound.
     pop(power = 0.5) {
-        if (!this.ctx) return;
-        const t = this.now, k = Math.min(1, Math.max(0, power));
-        const L = 1.8, j = 0.92 + Math.random() * 0.16;                       // no two pops identical
-        // Knock: the tail cracking against the snow.
-        this.burst(t, 0.045, (0.6 + k * 0.3) * L, 'bandpass', 1500 * j, 2.2);
-        this.tone(t, 0.07, (0.35 + k * 0.2) * L, 'triangle', 280 * j, 110);
-        // The deck flexing and springing back: a short woody "bwoing".
-        this.tone(t + 0.01, 0.16 + k * 0.14, (0.14 + k * 0.1) * L, 'sine', 430 * j, 400 * j, 0.003);
-        this.tone(t + 0.01, 0.12 + k * 0.1, (0.07 + k * 0.06) * L, 'sine', 810 * j, 760 * j, 0.003);
-        // Snow popping loose under the tail.
-        this.burst(t + 0.005, 0.07, 0.35 * L, 'highpass', 2800 * j, 1);
-        for (let i = 0; i < 2 + Math.round(k * 3); i++) this.burst(t + 0.01 + Math.random() * 0.07, 0.02, 0.12 * L, 'highpass', 2500 + Math.random() * 2500, 1);
-        // Legs driving off the snow.
-        this.tone(t, 0.11, (0.35 + k * 0.25) * L, 'sine', 150 - k * 25, 55);
-        // Air whipping past as he rises: a quick upward swoosh.
-        this.burst(t + 0.03, 0.2 + k * 0.1, (0.14 + k * 0.16) * L, 'bandpass', 600, 1.1, 2600);
+        const k = Math.min(1, Math.max(0, power));
+        if (k < 0.35) this.foley('tap', 0.75 + k * 0.9);
+        else this.foley('ollie', 0.6 + k * 0.45, { rate: 1.08 - k * 0.12 });
     }
 
-    // vn = m/s into the slope. Layered like the real thing: the board slapping
+    // vn = m/s into the slope. A clean one is a single recording-like stomp
+    // (foley.js); the rest are layered like the real thing: the board slapping
     // down, the snow compressing under it (fwump), a puff of spray, and a
     // scatter of ice crunches. Harder landings are deeper and crunchier;
     // sloppy ones add the edge scrubbing and the rider's grunt.
     land(vn, quality) {
         if (!this.ctx) return;
         const t = this.now, k = Math.min(1, vn / 14);
+        if (quality === 'clean') return this.foley('stomp', 0.72 + k * 0.6, { rate: 1.1 - k * 0.2, low: IS_POWDER ? 2200 : 0 });
         const r = (a, b) => a + Math.random() * (b - a);
         // Board deck slapping the snow: a tight knock plus a body thud.
         this.burst(t, 0.05, 0.5 + k * 0.3, 'bandpass', r(900, 1300), 2);
@@ -281,11 +338,109 @@ export class Sound {
         }
     }
 
-    // A little arcade chime when a trick scores; brighter for big ones.
-    trick(points) {
+    // ---- scoring: no tunes. What sells a trick is air, weight and snow,
+    // recorded closer than you'd ever hear it (Riders Republic scratched foam
+    // for its skis: the real thing is too quiet to feel like anything).
+
+    // Out in the open: a dry path plus a long, dark echo off the mountain.
+    hill() {
+        if (this._hill) return this._hill;
+        const c = this.ctx, dry = c.createGain(), len = Math.floor(c.sampleRate * 1.8), ir = c.createBuffer(2, len, c.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+            const d = ir.getChannelData(ch);
+            let lp = 0;
+            for (let i = 0; i < len; i++) { const u = i / len; lp += ((Math.random() * 2 - 1) - lp) * (0.35 - 0.28 * u); d[i] = lp * (1 - u) ** 2.6; }
+        }
+        const room = c.createConvolver(), wet = c.createGain();
+        room.buffer = ir; wet.gain.value = 0.45;
+        dry.connect(this.master); dry.connect(room); room.connect(wet).connect(this.master);
+        return this._hill = dry;
+    }
+
+    // Noise through a filter. `rise` seconds to swell in, then dies away.
+    air(when, dur, gain, type, f0, f1, q = 0.7, rise = 0.004) {
+        const c = this.ctx, src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        src.buffer = this.noise; src.loop = true;
+        f.type = type; f.Q.value = q;
+        f.frequency.setValueAtTime(f0, when); f.frequency.exponentialRampToValueAtTime(f1, when + dur);
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(gain, when + rise);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        src.connect(f).connect(g).connect(this.hill());
+        src.start(when, Math.random()); src.stop(when + dur + 0.02);
+    }
+
+    // Weight: a low hit you feel more than hear.
+    weight(when, f, dur, gain) {
+        const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+        o.frequency.setValueAtTime(f * 2.1, when); o.frequency.exponentialRampToValueAtTime(f, when + 0.07);
+        g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(gain, when + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        o.connect(g).connect(this.hill());
+        o.start(when); o.stop(when + dur + 0.02);
+    }
+
+    // Snow breaking up: a scatter of tiny dry cracks, thick then thinning.
+    crackle(when, dur, count, gain) {
+        for (let i = 0; i < count; i++) {
+            const u = Math.random() ** 1.8;
+            this.air(when + u * dur, 0.008 + Math.random() * 0.02, gain * (0.4 + Math.random() * 0.6) * (1 - u * 0.7), 'bandpass',
+                1400 + Math.random() * 3800, 900 + Math.random() * 1500, 2.5, 0.001);
+        }
+    }
+
+    // The crowd going off: a roar that swells and falls, with whoops in it.
+    crowd(when, dur, gain) {
+        const c = this.ctx;
+        for (const [fr, q, lv] of [[650, 0.8, 1], [1250, 1.2, 0.7], [2500, 1.5, 0.3]]) {
+            const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+            src.buffer = this.noise; src.loop = true; f.type = 'bandpass'; f.Q.value = q;
+            f.frequency.setValueAtTime(fr * 0.8, when); f.frequency.linearRampToValueAtTime(fr * 1.15, when + dur * 0.3); f.frequency.linearRampToValueAtTime(fr * 0.85, when + dur);
+            g.gain.setValueAtTime(0.0001, when);
+            g.gain.exponentialRampToValueAtTime(gain * lv, when + dur * 0.22);
+            g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+            src.connect(f).connect(g).connect(this.master);
+            src.start(when, Math.random()); src.stop(when + dur + 0.02);
+        }
+        for (let i = 0; i < 4; i++) {
+            const p = 330 + Math.random() * 260;
+            this.voice(when + 0.08 + Math.random() * dur * 0.4, 0.3 + Math.random() * 0.25, gain * 0.3, p, p * 1.5, i % 2 ? 'e' : 'a');
+        }
+    }
+
+    // A trick pays. Small: a snap of cloth and snow. Good: a thud with some
+    // depth and the snow breaking. Huge: the air sucks in, the hill booms,
+    // and people lose it. A combo keeps the same hit and wakes the hill up:
+    // the thud comes back off the far side, then bells, claps and yells.
+    trick(points, combo = 1) {
         if (!this.ctx || !points) return;
-        const t = this.now, notes = points > 4000 ? [523, 659, 784, 1047] : points > 1500 ? [523, 659, 784] : [523, 659];
-        notes.forEach((f, i) => this.tone(t + 0.15 + i * 0.07, 0.16, 0.12, 'square', f));
+        const t = this.now + 0.03, c = Math.min(4, Math.max(0, combo - 1)), j = 0.92 + Math.random() * 0.16;
+        if (points < 700) {
+            this.air(t, 0.07, 0.4, 'bandpass', 1900 * j, 700, 1.1);
+            this.weight(t, 78 * j, 0.16, 0.35);
+            this.crackle(t + 0.01, 0.14, 6, 0.3);
+            if (c > 1) this.fans(t + 0.12, 0.7, c - 1);
+        } else if (points < 2500) {
+            this.air(t, 0.16, 0.22, 'bandpass', 500, 2600, 0.9, 0.13);
+            const at = t + 0.14;
+            this.weight(at, 54 * j, 0.42, 0.75);
+            this.air(at, 0.2, 0.6, 'lowpass', 1500 * j, 240);
+            this.air(at + 0.02, 0.55, 0.16, 'bandpass', 3200, 1100, 0.7, 0.05);
+            this.crackle(at, 0.38, 16, 0.36);
+            for (let i = 1; i <= Math.ceil(c / 2); i++) {              // the hill answering
+                this.weight(at + i * 0.27, (54 - i * 5) * j, 0.36, 0.34 / i);
+                this.air(at + i * 0.27, 0.22, 0.2 / i, 'lowpass', 700 / i, 160);
+            }
+            if (c) this.fans(at + 0.18, 0.7 + c * 0.25, c);
+        } else {
+            this.air(t, 0.36, 0.34, 'bandpass', 300, 3400, 0.9, 0.33);
+            const at = t + 0.35;
+            this.weight(at, 41 * j, 0.95, 0.85);
+            this.air(at, 0.34, 0.7, 'lowpass', 1900, 150);
+            this.air(at + 0.03, 1.2, 0.2, 'bandpass', 2800, 600, 0.6, 0.08);
+            this.crackle(at, 0.7, 30, 0.36);
+            this.crowd(at + 0.12, 2.6, 0.15);
+        }
     }
 
     // A plastic construction barrel getting hit: a hollow drum thunk with
@@ -313,11 +468,7 @@ export class Sound {
     railOn(log = false) {
         if (!this.ctx) return;
         const t = this.now;
-        if (log) {                                                // a hollow knock, bark crunching
-            this.tone(t, 0.16, 0.5, 'sine', 150, 80);
-            this.burst(t, 0.12, 0.5, 'bandpass', 480, 2, 260);
-            return;
-        }
+        if (log) return void this.foley('logOn', 0.7);          // a hollow knock, bark crunching
         this.burst(t, 0.07, 0.7, 'highpass', 2500, 1);
         this.burst(t, 0.25, 0.35, 'bandpass', 1800, 6, 900);
         [[930, 0.5], [1470, 0.4], [2310, 0.3], [3720, 0.2]].forEach(([f, d], i) => this.ring(t, f, d, 0.1 - i * 0.015));
@@ -325,8 +476,9 @@ export class Sound {
     }
 
     // Coming off the rail: a swoosh of air, then a bright shwiiing as the steel rings out.
-    railOff() {
+    railOff(log = false) {
         if (!this.ctx) return;
+        if (log) return void this.foley('logOff', 0.42);
         const t = this.now;
         // Swoosh: air whipping past, rising and falling.
         const src = this.ctx.createBufferSource(); src.buffer = this.noise;
@@ -383,13 +535,10 @@ export class Sound {
         }
     }
 
-    // The board snapping: a sharp crack with a woody thunk.
-    snap() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.burst(t, 0.06, 1.0, 'highpass', 2500, 1);
-        this.burst(t + 0.01, 0.2, 0.6, 'bandpass', 600, 3);
-        this.tone(t, 0.12, 0.4, 'square', 220, 90);
+    // The board snapping: stress, one hard crack, done.
+    // In a crash the break has to land with the hit, so most of the creak goes.
+    snap(crashing = false) {
+        this.foley('snap', 0.6, { from: crashing ? 0.26 : 0 });
     }
 
     bear() {
@@ -403,15 +552,10 @@ export class Sound {
         this.voice(t + 0.15, 0.4, 0.3, 260, 360, 'o');
     }
 
-    // The board cutting the air on a twirl: a sword-like whoosh, a sweep of
-    // filtered noise up and back down, with a thin metallic edge on top.
-    // k 0..1 is how fast it's spinning.
+    // The board turning over on a twirl: a flat plank shoving air, end after
+    // end, low and fluttery. k 0..1 is how fast it's spinning.
     swish(k = 0.5) {
-        if (!this.ctx) return;
-        const t = this.now, d = 0.16 + (1 - k) * 0.08, f = 900 + k * 1400;
-        this.burst(t, d, 0.35 + k * 0.3, 'bandpass', f * 0.5, 2.2, f * 1.6);
-        this.burst(t + d * 0.45, d * 0.7, 0.2 + k * 0.2, 'bandpass', f * 1.6, 3, f * 0.6);
-        this.burst(t + d * 0.3, d * 0.5, 0.12 + k * 0.12, 'highpass', 4200, 1.5);
+        this.foley('twirl', 0.16 + k * 0.2, { rate: 0.75 + k * 0.65 });
     }
 
     // The board slapping flat onto the snow: a dull wooden whack and a crunch.
@@ -431,11 +575,9 @@ export class Sound {
         this.set(this.gale, k * 1.1 * gust, 300 + 420 * gust);
     }
 
-    // A bite of a frozen energy bar.
+    // Biting a frozen energy bar, and chewing it.
     munch() {
-        if (!this.ctx) return;
-        const t = this.now;
-        for (const [d, f] of [[0, 1900], [0.16, 1300], [0.31, 1100], [0.46, 1000]]) this.burst(t + d, 0.07, d ? 0.16 : 0.4, 'bandpass', f, 1.6, f * 0.6);
+        this.foley('munch', 0.3);
     }
 
     // Stepping in and ratcheting the straps: a quick run of plastic clicks
@@ -484,13 +626,9 @@ export class Sound {
         this.burst(t + 0.62, 0.3, 0.6, 'lowpass', 400, 1, 120);
     }
 
-    // The bear giving up: a yelp, then whimpering off.
+    // The bear giving up: a cracked howl, then huffing off.
     bearYelp() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.voice(t, 0.22, 0.5, 420, 250, 'a');
-        this.voice(t + 0.3, 0.18, 0.3, 360, 230, 'o');
-        this.voice(t + 0.55, 0.18, 0.2, 330, 210, 'o');
+        this.foley('bearYelp', 0.36);
     }
 
     // How close the avalanche is, 0 (none) .. 1 (on top of you).
@@ -500,22 +638,15 @@ export class Sound {
         this.set(this.roar, k * k * 0.45 * (0.8 + Math.random() * 0.4), 300 + k * 500);
     }
 
-    // The slab letting go: a "whumpf" you feel, and a crack running across the hill.
+    // The slab letting go: a "whumpf" you feel, a crack running off across
+    // the hill, and the first of it starting to slide.
     slab() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.tone(t, 0.7, 0.8, 'sine', 90, 28);
-        this.burst(t, 0.09, 0.8, 'bandpass', 1800, 1);
-        this.burst(t + 0.07, 0.5, 0.5, 'lowpass', 500, 1);
+        this.foley('slab', 0.8);
     }
 
-    // A startled deer: a sharp snort, then hooves off through the snow.
+    // A startled deer: it blows through its nose, then bounds off.
     deer() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.burst(t, 0.12, 0.35, 'bandpass', 1300, 1.2);
-        this.burst(t + 0.03, 0.2, 0.16, 'highpass', 3000, 0.8);
-        for (let i = 0; i < 5; i++) this.burst(t + 0.2 + i * 0.19, 0.06, 0.28 * (1 - i / 6), 'lowpass', 260, 1);
+        this.foley('deer', 0.4);
     }
 
     // Rescue vehicles: a two-stroke snowmobile buzz or a helicopter's rotor
@@ -581,63 +712,71 @@ export class Sound {
         }
     }
 
-    // Finish line: two "woo!"s and a victory jingle.
+    // Finish line: a real little crowd, everybody in it their own person.
     cheer() {
         if (!this.ctx) return;
         const t = this.now;
-        this.voice(t + 0.4, 0.5, 0.3, 420, 700, 'e');
-        this.voice(t + 0.75, 0.55, 0.28, 480, 820, 'e');
-        [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(t + 0.1 + i * 0.11, 0.2, 0.1, 'square', f));
+        this.weight(t + 0.05, 48, 0.6, 0.45);
+        this.fans(t + 0.1, 3.6, 10);
+        this.crowd(t + 0.15, 3.4, 0.05);
     }
 
-    // The announcer jabbering into his mic: quick syllables with a
-    // drawl, sliding about in pitch, for about `dur` seconds.
-    babble(dur) {
-        if (!this.ctx || !dur) return;
-        const t0 = this.now;
-        let t = t0 + 0.02;
-        const base = 150 + Math.random() * 25;
-        while (t < t0 + dur) {
-            const len = 0.06 + Math.random() * 0.09, p = base * (0.85 + Math.random() * 0.5);
-            const v = ['o', 'a', 'e'][Math.floor(Math.random() * 3)];
-            this.voice(t, len, 0.22, p, p * (0.8 + Math.random() * 0.3), v);
-            this.burst(t, 0.03, 0.04, 'bandpass', 2500, 3);                  // a consonant click on the mic
-            t += len + 0.015 + (Math.random() < 0.15 ? 0.12 : 0);           // the odd pause between words
+    // People watching: `n` 1..10 is how many. Yells first, claps all the way
+    // through, cowbells ringing. Spread out left to right, some far off.
+    fans(when, dur, n) {
+        if (!this.ctx) return;
+        const r = (a, b) => a + Math.random() * (b - a), at0 = when - this.now;
+        const each = (count, name, gain, spread, opts = {}) => {
+            for (let i = 0; i < count; i++) {
+                const far = Math.random();
+                this.foley(name, gain * (1 - far * 0.65), { at: at0 + Math.random() ** 1.4 * dur * spread, rate: r(0.88, 1.14), pan: r(-0.8, 0.8), low: 6000 - far * 3800, ...opts });
+            }
+        };
+        each(Math.ceil(n * 0.8), 'woo', 0.27, 0.55);
+        each(Math.ceil(n * 0.7), 'yeah', 0.27, 0.5);
+        // Clappers: each keeps their own time, and tires.
+        for (let p = 0; p < n * 1.3; p++) {
+            const gap = r(0.19, 0.29), far = r(0.3, 1), pan = r(-0.9, 0.9), rate = r(0.85, 1.2);
+            for (let u = r(0, 0.4); u < dur * r(0.7, 1); u += gap * r(0.92, 1.08)) this.foley('clap', 0.28 * far * (1 - 0.6 * u / dur), { at: at0 + u, pan, rate });
         }
+        for (let b = 0; b < Math.ceil(n / 4); b++) {
+            const gap = r(0.13, 0.17), pan = r(-0.7, 0.7), rate = r(0.9, 1.12);
+            for (let u = r(0, 0.2), i = 0; u < dur * 0.8; u += gap * r(0.93, 1.07), i++) this.foley('cowbell', (i % 2 ? 0.055 : 0.09) * (1 - 0.5 * u / dur), { at: at0 + u, pan, rate });
+        }
+    }
+
+    // The announcer on the PA for about `dur` seconds: speech with no words
+    // in it. 0 cuts him off.
+    babble(dur) {
+        if (!this.ctx) return;
+        const t = this.now;
+        if (this.talking) { this.talking.gain.setTargetAtTime(0, t, 0.03); this.talking = null; }
+        if (!dur) return;
+        const g = this.talking = this.foley('tex', 0.17, { rate: 0.96 + Math.random() * 0.08 });
+        g.gain.setTargetAtTime(0, t + Math.min(dur, 2.5), 0.05);
     }
 
     // Him yelling at whoever threw that.
     hey() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.voice(t, 0.32, 0.45, 260, 380, 'e');
-        this.voice(t + 0.36, 0.22, 0.3, 300, 210, 'a');
+        this.babble(0);
+        this.foley('hey', 0.27);
     }
 
-    // A snowball hitting something: soft thump and a crumble of snow.
+    // A snowball hitting someone's jacket and falling apart.
     splat() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.burst(t, 0.12, 0.4, 'lowpass', 900, 1, 200);
-        this.burst(t + 0.02, 0.25, 0.15, 'bandpass', 3000, 1.5, 1200);
+        this.foley('snowball', 0.75);
     }
 
-    // A happy dog: a couple of quick yips.
+    // The dog: n barks, never evenly spaced, never the same one twice.
     bark(n = 2) {
-        if (!this.ctx) return;
-        const t = this.now;
-        for (let i = 0; i < n; i++) {
-            const w = t + i * 0.19 + Math.random() * 0.04, p = 620 + Math.random() * 120;
-            this.voice(w, 0.1, 0.45, p, p * 0.62, 'a');
-            this.burst(w, 0.06, 0.12, 'bandpass', 1400, 2);
+        for (let i = 0, at = 0; i < n; i++) {
+            this.foley('bark', 0.2 + Math.random() * 0.05, { at, rate: 0.95 + Math.random() * 0.12 });
+            at += 0.27 + Math.random() * 0.16;
         }
     }
 
-    // Ski patrol whistle.
+    // Ski patrol: a pea whistle, one short and one long.
     patrol() {
-        if (!this.ctx) return;
-        const t = this.now;
-        this.tone(t, 0.18, 0.18, 'sine', 2600, 2700, 0.01);
-        this.tone(t + 0.24, 0.35, 0.18, 'sine', 2600, 2500, 0.01);
+        this.foley('whistle', 0.3);
     }
 }

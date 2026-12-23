@@ -13,6 +13,7 @@ import { Herd } from './deer.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
 import { Blizzard, Weather, BLIZZARD_CHANCE } from './blizzard.js';
 import { Sound } from './audio.js';
+import { Sunlight, dressSky } from './scenery.js';
 import { SpeedLines } from './speedlines.js';
 import { POSES, GRABS, Rider, clonePose, blendPose } from './rider.js';
 
@@ -21,11 +22,12 @@ const $ = id => document.getElementById(id);
 
 // ------------------------------------------------------------ renderer
 
-const renderer = new THREE.WebGLRenderer({ antialias: false });
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 document.body.prepend(renderer.domElement);
 let retro = false;   // V toggles the chunky retro pixels
+let maxRatio = 2;    // comes down on machines that can't keep up (see the main loop)
 function applyResolution() {
-    renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(retro ? 0.5 : Math.min(devicePixelRatio, maxRatio));
     renderer.setSize(innerWidth, innerHeight);
     renderer.domElement.classList.toggle('retro', retro);
 }
@@ -40,12 +42,10 @@ addEventListener('resize', () => {
     applyResolution();
 });
 
-const hemi = new THREE.HemisphereLight(0xd6e8ff, 0xf2f4f8, 1.15);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
-sun.position.set(70, 130, -110);
-scene.add(sun);
+const light = new Sunlight(scene, renderer);
+const { hemi, sun } = light;
 const sky = buildSky(scene);
+dressSky(sky);
 
 if (params.has('pose')) poseViewer(params.get('pose'));
 else game();
@@ -76,6 +76,7 @@ function poseViewer(name) {
         } else rider.pose = clonePose(POSES[name] || POSES.ride);
         rider.root.position.y = 0.2;
         rider.update(t);
+        light.update(rider.root.position);
         if (spin) angle += 0.006;
         const dist = Number(params.get('dist') ?? 3.6), camY = Number(params.get('y') ?? 1.6);
         camera.position.set(Math.sin(angle) * dist, camY, Math.cos(angle) * dist);
@@ -174,13 +175,15 @@ function game() {
         },
         onLand(p, quality, info, trick, hurt) {
             sound.land(info.vn, quality);
-            if (trick) sound.trick(trick.points);
+            if (trick) sound.trick(trick.points, combo.mult);
             const v = p.vel;
-            if (!inDeepSnow(p.pos.x)) spray.emit(p.pos, { x: v.x * 0.3, y: 1, z: v.z * 0.3 }, Math.min(70, 15 + info.vn * 5), 4, 2.5);
+            if (!inDeepSnow(p.pos.x)) spray.emit(p.pos, { x: v.x * 0.3, y: 1, z: v.z * 0.3 }, Math.min(130, 30 + info.vn * 8), 4.5, 2.8);
+            if (!inDeepSnow(p.pos.x)) powder.emit(p.pos, { x: v.x * 0.4, y: 0.6, z: v.z * 0.4 }, Math.min(46, 6 + info.vn * 3), 5, 1.4, 0.8);
             trails.crater(p.pos.x, -p.pos.z, 0.35 + Math.min(0.5, info.vn * 0.04), Math.min(1, 0.35 + info.vn * 0.05));
             // Landing in deep snow: a burst that hangs around you.
             if (inDeepSnow(p.pos.x)) powder.emit(p.pos, { x: v.x * (IS_POWDER ? 0.5 : 0.25), y: 1.2, z: v.z * (IS_POWDER ? 0.5 : 0.25) }, Math.min(IS_POWDER ? 110 : 90, 30 + info.vn * 6), IS_POWDER ? 6.5 : 3.5, IS_POWDER ? 2.6 : 2.2, IS_POWDER ? 0.7 : 0.8);
             cam.shake = Math.min(1, info.vn / 14);
+            cam.hit = Math.min(1, info.vn / 13);       // the camera drops with him and the lens kicks
             if (trick) {
                 showTrick(score(trick), quality);
             } else if (quality !== 'clean') {
@@ -195,7 +198,7 @@ function game() {
             sound.swish(0.35);
         },
         onButter(p, trick) {
-            sound.trick(trick.points);
+            sound.trick(trick.points, combo.mult);
             showTrick(score(trick), 'rail');
         },
         // Held it too long and the end slid out from under him.
@@ -209,13 +212,13 @@ function game() {
             sound.railOn(p.rail.r.log);
         },
         onRail(p, rail) {
-            sound.railOff();
-            sound.trick(rail.points);
+            sound.railOff(rail.log);
+            sound.trick(rail.points, combo.mult);
             showTrick(score({ name: rail.name, points: rail.points }), 'rail');
         },
         onBonk(p, trick, fly) {
             sound.bonk(1, fly);
-            sound.trick(trick.points);
+            sound.trick(trick.points, combo.mult);
             showTrick(score(trick), 'rail');
             spray.emit(p.pos, { x: 0, y: 1.5, z: 0 }, 25, 2, 1.5);
         },
@@ -284,7 +287,7 @@ function game() {
         },
         onCrash(p, type, energy) {
             sound.crash(type, Math.min(1, Math.max(0, (energy - 6) / 10)), body.hospitalized);
-            if (p.crashResult.gear.some(g => g.startsWith('board snapped'))) sound.snap();
+            if (p.crashResult.gear.some(g => g.startsWith('board snapped'))) sound.snap(true);
             replay.crashIndex = replay.frames.length;
             spray.emit(p.pos, { x: p.vel.x * 0.4, y: 2, z: p.vel.z * 0.4 }, 160, 5, 3);
             if (type === 'bear') {
@@ -678,9 +681,19 @@ function game() {
         const labels = { clean: 'CLEAN LANDING', sketchy: 'SKETCHY', heavy: 'HEAVY LANDING', crash: '', rail: '' };
         el.innerHTML = `${trick.name ? `<div class="name">${trick.name}</div>` : ''}`
             + (quality === 'crash' ? `<div class="name red">${crashLine ? crashLine.head : 'WIPEOUT'}</div>` : '')
-            + (trick.points ? `<div class="pts">+${trick.points.toLocaleString()}${trick.combo ? ` <span class="combo-tag">COMBO ×${trick.combo}</span>` : ''}</div>` : '')
+            + (trick.points ? `<div class="pts">+<span id="pts-n">${trick.points.toLocaleString()}</span>${trick.combo ? ` <span class="combo-tag">COMBO ×${trick.combo}</span>` : ''}</div>` : '')
             + (labels[quality] ? `<div class="q q-${quality}">${labels[quality]}${trick.mult ? ` ×${trick.mult}` : ''}</div>` : '');
         el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+        // The points run up while the hit rings out.
+        if (trick.points) {
+            const n = $('pts-n'), t0 = performance.now(), len = Math.min(650, 220 + trick.points * 0.12);
+            const step = now => {
+                const k = Math.min(1, Math.max(0, (now - t0) / len));
+                n.textContent = Math.round(trick.points * (1 - (1 - k) ** 3)).toLocaleString();
+                if (k < 1 && n.isConnected) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+        }
         trickTimer = 2.6;
     }
 
@@ -753,6 +766,7 @@ function game() {
     }
     function render() {
         clearSigns(camera.position, cam.look);
+        light.update(cam.look);
         renderer.render(scene, camera);
     }
     function updateCamera(dt, time) {
@@ -912,6 +926,11 @@ function game() {
         const bank = cam.mode === 'chase' && (cam.qp || 0) < 0.05 && (cam.pipe || 0) < 0.05 && (cam.tube || 0) < 0.05 && p.state === 'ride' ? (p.lean || 0) * 0.15 : 0;
         cam.roll = (cam.roll || 0) + (bank - (cam.roll || 0)) * Math.min(1, dt * 4);
         camera.rotateZ(cam.roll);
+        // A landing: a quick dip that comes straight back.
+        if (cam.hit > 0) {
+            if (cam.mode === 'chase') { camera.rotateX(-0.05 * cam.hit * cam.hit); camera.fov += 34 * cam.hit * dt; }
+            cam.hit = Math.max(0, cam.hit - dt * 4);
+        }
         const wob = body.effects.wobble;
         if (cam.shake > 0 || wob > 0) {
             const k = cam.shake * 0.12;
@@ -1399,13 +1418,27 @@ function game() {
     // ?film stops the live loop so tools can step frames at a fixed rate
     // (window.__game.frame) and record them, e.g. for video clips.
     const film = params.has('film');
+    // Below about 40 fps for two seconds running? Give up some sharpness:
+    // first resolution and shadow detail, then resolution again.
+    let slow = 0, cuts = 0;
+    function watchSpeed(delta) {
+        if (cuts >= 2 || delta > 0.25) return;       // (a long gap is a hidden tab, not a slow one)
+        slow = delta > 1 / 40 ? slow + delta : Math.max(0, slow - delta * 2);
+        if (slow < 2) return;
+        slow = 0;
+        maxRatio = [1, 0.7][cuts++];
+        light.setSize(2048);
+        applyResolution();
+    }
     window.__game.frame = real => frame(real);
     window.__game.camera = camera;
     window.__game.rescue = rescue;
     window.__game.celebration = celebration;
     renderer.setAnimationLoop(() => {
-        const real = Math.min(clock.getDelta(), 1 / 20);
-        if (!film) frame(real);
+        const delta = clock.getDelta(), real = Math.min(delta, 1 / 20);
+        if (film) return;
+        frame(real);
+        watchSpeed(delta);
     });
     // The board cuts a groove while it's on the snow: a thin line on a clean
     // carve, a wide smear when it skids sideways or brakes, deeper in powder.
@@ -1569,7 +1602,16 @@ function game() {
                 tmp.copy(player.pos);
                 // Off the groomer it's soft powder, not hard-pack chips.
                 if (inDeepSnow(player.pos.x)) powder.emit(tmp, { x: v.x * 0.3, y: 1.6, z: v.z * 0.3 }, Math.round(carve * 1.5), 3, 1.8, 0.9);
-                else spray.emit(tmp, { x: v.x * 0.25, y: 1.2, z: v.z * 0.25 }, Math.round(carve * 3), 2.4, 1.6);
+                else {
+                    // A fan of snow off the edge, out the far side of the turn:
+                    // grains flying in a sheet, with smoke hanging behind it.
+                    const sp = Math.hypot(v.x, v.z) || 1, lay = Math.min(1, Math.abs(player.lean) / 0.5), out = Math.sign(player.lean || 1);
+                    const push = (1.2 + 3.4 * lay) * Math.min(1, sp / 16) * (input.down ? 0.4 : 1);
+                    const vx = v.x * 0.5 - v.z / sp * out * push, vz = v.z * 0.5 + v.x / sp * out * push;
+                    tmp.x -= v.z / sp * out * 0.2; tmp.z += v.x / sp * out * 0.2;
+                    spray.emit(tmp, { x: vx, y: 0.7 + lay * 1.7, z: vz }, Math.round(4 + carve * 7 * lay), 1.7, 1.5);
+                    if (Math.random() < 0.35 + lay * 0.5) powder.emit(tmp, { x: vx * 0.8, y: 0.5 + lay, z: vz * 0.8 }, 1, 1, 0.8, 0.5);
+                }
             }
         }
         // Boost: puff of smoke as it kicks in, a thin trail while it burns,

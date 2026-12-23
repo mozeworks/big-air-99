@@ -110,6 +110,8 @@ Trees, and the sides of stumps and logs, don't move.
   physics sim so cruising off the lip lands clean on the landing, tucking +
   ollieing overshoots into injury territory.
 - `src/course.js` — terrain mesh, trees, flags, backdrop, collision.
+- `src/scenery.js` — the sun and its shadows, the pines' boughs, the mountain range, the clouds.
+- `src/snowtrails.js` — the snow's surface: corduroy, chop, sparkle, and the tracks cut into it.
 - `src/powder.js` / `src/redwoods.js` — the powder level: its shape and what
   stands where / the trees, logs, stumps and cliff rock you see.
 - `src/fans.js` / `src/dog.js` / `src/cowboy.js` — the fans, the border collie
@@ -126,4 +128,6 @@ Trees, and the sides of stumps and logs, don't move.
 - `src/rescue.js` — the snowmobile and helicopter rescues.
 - `src/celebrate.js` — the finish-line celebration.
 - `src/audio.js` — all sound, synthesized with WebAudio.
+- `src/foley.js` — sounds computed sample by sample from how they're made: voices, wood, snow, the crowd.
+- `tools/sound-board.html` — every sound with a button, the previous versions beside the new ones.
 - `src/main.js` — renderer, cameras (chase + photo cam), HUD, replay, demo autopilot.
