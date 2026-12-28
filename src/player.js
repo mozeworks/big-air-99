@@ -1519,6 +1519,7 @@ export class Player {
         m.air = this.state === 'air' && Math.abs(this.flipVel) < 1.5;
         m.grab = !!this.grab.held;
         m.spinVel = this.state === 'air' ? this.spinVel : bt?.spinVel ?? 0;
+        m.coming = this.vel.y < 0 ? this.heightAboveGround / Math.max(1, -this.vel.y) : 9;   // ~seconds to the snow
         m.charge = this.charge || 0;
         m.steer = bt ? 0 : steerOf(input);
         m.fakie = this.switchStance;
@@ -1636,7 +1637,7 @@ export class Player {
                 // lined up with where you're going, quickly but not in one
                 // frame; faster still with the snow coming up, so it's
                 // straight for the landing even if you let go late.
-                const coming = this.vel.y < 0 ? this.heightAboveGround / Math.max(1, -this.vel.y) : 9;   // ~seconds to the snow
+                const coming = m.coming;
                 const rate = coming < 0.45 ? 16 : (this.sinceGrab ?? 9) < 0.5 ? 8 : 10;
                 const air = POSES[this.switchStance ? 'airFakie' : 'air'];
                 if (this.popped && !qa && t < 1.5 && !this.takeoff?.fromButter) rider.blendTo(this.olliePose(target, air, t, coming), t < 0.35 ? 30 : Math.max(rate, 14), dt);
