@@ -58,12 +58,14 @@ const SPRINGS = {
 
 // Arms wrapped in on a spin (see _spinWrap). Chest frame, metres from the
 // hips: x out of his chest, y up the spine, z out to the arm's own side.
-// `hand` as they come in, `tightHand` once he's cinched down; the gloves close
-// on his jacket (fingers, palm, curl: see POSE_DEFAULTS).
+// `hand` as they come in, `tightHand` once he's cinched down. Both forearms
+// lie flat across his chest, each hand clamped on the other arm, elbows down
+// and in, trailing arm on top. Wrists stay in line with the forearms (update).
 const WRAP = {
-    trail: { hand: [0.33, 0.36, 0], tightHand: [0.25, 0.35, -0.19], elbow: [0.5, -0.75, 0.6], fingers: [-0.45, 0.1, -1], palm: [-1, 0, 0.45], curl: 0.75 },
-    lead: { hand: [0.3, 0.22, 0.15], tightHand: [0.23, 0.15, 0.11], elbow: [-0.9, -0.5, 0.45], fingers: [0.1, 0.15, -1], palm: [-1, 0, -0.1], curl: 1.3 },
+    trail: { hand: [0.34, 0.33, -0.05], tightHand: [0.3, 0.35, -0.14], elbow: [0.7, -1, 0.7] },
+    lead: { hand: [0.29, 0.2, -0.03], tightHand: [0.245, 0.21, -0.12], elbow: [0.6, -1, 0.8] },
 };
+const FIST = 1.35, FIST_PALM = [-1, 0, 0];      // how far the fingers close (radians), palm to his chest
 // Seconds to the snow: fully open by the first, still wrapped at the second.
 const WRAP_OPEN = [0.12, 0.42];
 
@@ -873,7 +875,7 @@ export class Rider {
             // Ragdoll owns the body, or time jumped: no springs this frame.
             for (const k in p) s[k] = Array.isArray(p[k]) ? p[k].slice() : p[k];
             for (const k in this._springV) this._springV[k].fill(0);
-            this._wrapW = this._wrapT = this._wrapTight = this._wrapDir = 0;
+            this._fist = this._wrapW = this._wrapT = this._wrapTight = this._wrapDir = 0;
             this._prevPos.copy(pos);
             this._vel.set(0, 0, 0);
             this._accLP.set(0, 0, 0);
@@ -1029,7 +1031,9 @@ export class Rider {
         const h = dt / steps;
         for (const k in SPRINGS) {
             const [f, z] = SPRINGS[k];
-            const w = 2 * Math.PI * f, w2 = w * w, c = 2 * z * w;
+            // Pulling in on a spin the arms are all muscle: quick, no bounce.
+            const pull = k === 'lHand' || k === 'rHand' ? this._wrapW || 0 : 0;
+            const w = 2 * Math.PI * (f + 2.6 * pull), w2 = w * w, c = 2 * (z + (0.95 - z) * pull) * w;
             const vel = this._springV[k], ext = e[k];
             if (Array.isArray(t[k])) {
                 for (let i = 0; i < t[k].length; i++) {
@@ -1048,8 +1052,7 @@ export class Rider {
     }
 
     // Arms wrapping in or opening out go round his chest, not through it: a
-    // hand that would be inside the jacket slides round its outside, and the
-    // glove only closes on him once the hand is round in front.
+    // hand that would be inside the jacket slides round its outside.
     _handsRound(s) {
         const tq = this._wq, v = this._wv, out = this._wv2;
         tq.setFromEuler(this._e.set(s.torso[0], s.torso[1], s.torso[2], 'YZX')).multiply(this._q.setFromAxisAngle(UP, s.twist));
@@ -1059,19 +1062,17 @@ export class Rider {
             const h = s[S + 'Hand'];
             v.set(h[0] - s.hip[0], h[1] - s.hip[1], h[2] - s.hip[2]).applyQuaternion(this._q.copy(tq).invert());
             const d = Math.hypot(v.x / 0.25, v.z / 0.36);
-            s[S + 'HandAim'] *= THREE.MathUtils.smoothstep(v.x * Math.max(1, 1 / Math.max(d, 0.05)), 0.02, 0.2);
             if (d >= 1 || d < 0.05) continue;
             out.set(v.x * (1 / d - 1), 0, v.z * (1 / d - 1)).multiplyScalar(k).applyQuaternion(tq);
             h[0] += out.x; h[1] += out.y; h[2] += out.z;
         }
     }
 
-    // Spinning with his hands free he pulls his arms in like a figure skater
-    // and wraps them round himself the way he's turning: the trailing arm
-    // across his chest toward the far shoulder, the leading elbow driven back
-    // with the fist tight at his ribs. It cinches down the longer he keeps
-    // turning, shoulders cranked further round, then opens up to stop the spin
-    // as the snow comes up.
+    // Spinning with his hands free he snaps his arms in like a figure skater
+    // and hugs himself hard, the way he's turning: the trailing arm over the
+    // top toward the far shoulder, the other clamped under it, elbows down.
+    // It cinches tighter as he keeps turning, shoulders cranked further round,
+    // then opens up, fists still closed, to stop the spin as the snow comes up.
     _spinWrap(t, m, mir, dt) {
         const rate = Math.abs(m.spinVel);
         const spinning = m.air && !m.grab && rate > 1.5;
@@ -1082,11 +1083,20 @@ export class Rider {
         const sm = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
         const goal = spinning && same ? sm((rate - 1.5) / 3) * sm((m.coming - WRAP_OPEN[0]) / (WRAP_OPEN[1] - WRAP_OPEN[0])) : 0;
         const w0 = this._wrapW || 0;
-        const w = this._wrapW = w0 + (goal - w0) * (1 - Math.exp(-(goal > w0 ? 11 : m.grab ? 22 : 13) * dt));
+        const w = this._wrapW = w0 + (goal - w0) * (1 - Math.exp(-(goal > w0 ? 20 : m.grab ? 22 : 13) * dt));
         if (spinning && (same || w < 0.15)) this._wrapDir = dir;
         this._wrapT = spinning && same ? (this._wrapT || 0) + dt : 0;
         const tight0 = this._wrapTight || 0;
-        const tight = this._wrapTight = tight0 + (sm((this._wrapT - 0.15) / 0.6) - tight0) * (1 - Math.exp(-8 * dt));
+        const tight = this._wrapTight = tight0 + (sm((this._wrapT - 0.08) / 0.4) - tight0) * (1 - Math.exp(-10 * dt));
+        // Hands stay in fists and the arms strong, not flung wide, from the
+        // first pull till he's back on the snow.
+        const f0 = this._fist || 0, fGoal = m.grab || !m.air ? 0 : Math.max(w, f0);
+        const fist = this._fist = f0 + (fGoal - f0) * (1 - Math.exp(-(fGoal > f0 ? 25 : 7) * dt));
+        if (fist > 0.005) {
+            for (const h of [t.lHand, t.rHand]) { h[0] += 0.12 * fist; h[2] *= 1 - 0.18 * fist; }
+            const curl = FIST - 0.45 * w;     // gripping his own arms, then fists as they open
+            t.lCurl += (curl - t.lCurl) * fist * (1 - t.lGrab); t.rCurl += (curl - t.rCurl) * fist * (1 - t.rGrab);
+        }
         if (w < 0.005) return;
         const d = this._wrapDir;
         t.twist += 0.3 * tight * w * d;
@@ -1097,20 +1107,16 @@ export class Rider {
         tq.setFromEuler(this._e.set(t.torso[0], t.torso[1], t.torso[2], 'YZX')).multiply(this._q.setFromAxisAngle(UP, t.twist));
         for (const L of [true, false]) {
             const own = L ? -1 : 1, leads = (d > 0) === L;
-            const { hand, tightHand, elbow, fingers, palm, curl } = leads ? WRAP.lead : WRAP.trail;
+            const { hand, tightHand, elbow } = leads ? WRAP.lead : WRAP.trail;
             const h = L ? t.lHand : t.rHand, e = L ? t.lElbow : t.rElbow;
             v.set(...hand).lerp(this._wv2.set(...tightHand), tight);
             v.z *= own;                        // written with + as the arm's own side
             v.applyQuaternion(tq);
             h[0] += (v.x + t.hip[0] - h[0]) * w; h[1] += (v.y + t.hip[1] - h[1]) * w; h[2] += (v.z + t.hip[2] - h[2]) * w;
-            e[0] += (elbow[0] - e[0]) * w; e[1] += (elbow[1] - e[1]) * w; e[2] += (elbow[2] * own - e[2]) * w;
-            // Gloves, unless a grab is using that hand.
-            const S = L ? 'l' : 'r';
-            if (t[S + 'Grab'] > 0.05) continue;
-            const f = t[S + 'Fingers'], pm = t[S + 'Palm'];
-            f[0] = fingers[0]; f[1] = fingers[1]; f[2] = fingers[2] * own;
-            pm[0] = palm[0]; pm[1] = palm[1]; pm[2] = palm[2] * own;
-            t[S + 'HandAim'] = Math.min(1, w * 2.5); t[S + 'Curl'] = curl * w;
+            // Elbow hangs straight down till the hand is round in front, so it
+            // never wings up and out on the way.
+            const ek = sm((w - 0.7) / 0.28);
+            e[0] += (elbow[0] * ek - e[0]) * w; e[1] += (elbow[1] - e[1]) * w; e[2] += ((0.15 + (elbow[2] - 0.15) * ek) * own - e[2]) * w;
         }
     }
 
@@ -1386,6 +1392,13 @@ export class Rider {
                 const qBody = this._handBasis(fing, palm, tq, this._qa || (this._qa = new THREE.Quaternion()));
                 if (grabWeight > 0) qBody.slerp(this._handBasis(fing, palm, this.board.quaternion, this._q), grabWeight);
                 glove.quaternion.slerp(qBody, aimW);
+            }
+            // In a spin: palm to his chest, knuckles in line with the forearm.
+            const fist = (this._wrapW || 0) * (1 - Math.min(1, grabWeight * 4));
+            if (fist > 0.005) {
+                const f = this._ff || (this._ff = [0, 0, 0]), l = tmp.subVectors(hand, elbow).applyQuaternion((this._lq || (this._lq = new THREE.Quaternion())).copy(tq).invert());
+                l.normalize(); f[0] = l.x - 0.3; f[1] = l.y; f[2] = l.z;
+                glove.quaternion.slerp(this._handBasis(f, FIST_PALM, tq, this._qa || (this._qa = new THREE.Quaternion())), Math.min(1, fist * 1.5));
             }
             const curl = L ? p.lCurl : p.rCurl;
             for (const f of glove.userData.fingers || []) f.rotation.x = -curl;
