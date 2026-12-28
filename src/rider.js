@@ -63,7 +63,7 @@ const SPRINGS = {
 // and in, trailing arm on top. Wrists stay in line with the forearms (update).
 const WRAP = {
     trail: { hand: [0.34, 0.33, -0.05], tightHand: [0.3, 0.35, -0.14], elbow: [0.7, -1, 0.7] },
-    lead: { hand: [0.29, 0.2, -0.03], tightHand: [0.245, 0.21, -0.12], elbow: [0.6, -1, 0.8] },
+    lead: { hand: [0.29, 0.2, -0.03], tightHand: [0.27, 0.19, -0.07], elbow: [0.6, -1, 0.8] },
 };
 const FIST = 1.35, FIST_PALM = [-1, 0, 0];      // how far the fingers close (radians), palm to his chest
 // Seconds to the snow: fully open by the first, still wrapped at the second.
