@@ -62,7 +62,7 @@ const SPRINGS = {
 // lie flat across his chest, each hand clamped on the other arm, elbows down
 // and in, trailing arm on top. Wrists stay in line with the forearms (update).
 const WRAP = {
-    trail: { hand: [0.34, 0.33, -0.05], tightHand: [0.3, 0.35, -0.14], elbow: [0.7, -1, 0.7] },
+    trail: { hand: [0.34, 0.33, -0.05], tightHand: [0.29, 0.39, -0.14], elbow: [0.7, -1, 0.7] },
     lead: { hand: [0.29, 0.2, -0.03], tightHand: [0.27, 0.19, -0.07], elbow: [0.6, -1, 0.8] },
 };
 const FIST = 1.35, FIST_PALM = [-1, 0, 0];      // how far the fingers close (radians), palm to his chest
@@ -1072,7 +1072,7 @@ export class Rider {
     // and hugs himself hard, the way he's turning: the trailing arm over the
     // top toward the far shoulder, the other clamped under it, elbows down.
     // It cinches tighter as he keeps turning, shoulders cranked further round,
-    // then opens up, fists still closed, to stop the spin as the snow comes up.
+    // then lets go back into his riding stance as the snow comes up.
     _spinWrap(t, m, mir, dt) {
         const rate = Math.abs(m.spinVel);
         const spinning = m.air && !m.grab && rate > 1.5;
@@ -1088,13 +1088,17 @@ export class Rider {
         this._wrapT = spinning && same ? (this._wrapT || 0) + dt : 0;
         const tight0 = this._wrapTight || 0;
         const tight = this._wrapTight = tight0 + (sm((this._wrapT - 0.08) / 0.4) - tight0) * (1 - Math.exp(-10 * dt));
-        // Hands stay in fists and the arms strong, not flung wide, from the
-        // first pull till he's back on the snow.
-        const f0 = this._fist || 0, fGoal = m.grab || !m.air ? 0 : Math.max(w, f0);
+        // Going in and coming out he keeps his riding stance, hands low in
+        // front and closed: no flinging the arms wide on takeoff or landing.
+        const f0 = this._fist || 0, fGoal = m.grab || !m.air ? 0 : Math.max(w, f0, sm(rate / 1.5));
         const fist = this._fist = f0 + (fGoal - f0) * (1 - Math.exp(-(fGoal > f0 ? 25 : 7) * dt));
         if (fist > 0.005) {
-            for (const h of [t.lHand, t.rHand]) { h[0] += 0.12 * fist; h[2] *= 1 - 0.18 * fist; }
-            const curl = FIST - 0.45 * w;     // gripping his own arms, then fists as they open
+            const st = POSES[m.fakie ? 'rideFakie' : 'ride'];
+            for (const k of ['lHand', 'rHand', 'lElbow', 'rElbow']) {
+                const up = k.endsWith('Hand') ? t.hip[1] - st.hip[1] : 0;     // as high on his body as when he's riding
+                for (let i = 0; i < 3; i++) t[k][i] += (st[k][i] + (i === 1 ? up : 0) - t[k][i]) * fist;
+            }
+            const curl = FIST - 0.7 * w;     // gripping his own arms, then fists as they open
             t.lCurl += (curl - t.lCurl) * fist * (1 - t.lGrab); t.rCurl += (curl - t.rCurl) * fist * (1 - t.rGrab);
         }
         if (w < 0.005) return;
