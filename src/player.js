@@ -1,3 +1,4 @@
+import { steerOf } from './gamepad.js';
 import * as THREE from 'three';
 import { IS_PIPE, IS_POWDER, IS_WAREHOUSE } from './level.js';
 import { pondDepth, POND, EDGE_X, BACK_S, FRONT_S } from './warehouse.js';
@@ -324,7 +325,7 @@ export class Player {
         const v = this.vel;
 
         // Steering. Sketchy landings cost you control for a beat.
-        const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        const steer = steerOf(input);
         const control = (this.wobble > 0 ? 0.4 : 1) * eff.turn;
         const butter = this.stepButter(h, input, steer, eff);   // up on an end: A / D spin instead of carving
         // The board rolls onto its edge before it bites: about a tenth of a second.
@@ -566,7 +567,7 @@ export class Player {
 
         // Spins: hold left/right.
         if (!input.left && !input.right) this.spinArmed = true;
-        const steer = this.spinArmed ? (input.left ? 1 : 0) - (input.right ? 1 : 0) : 0;
+        const steer = this.spinArmed ? steerOf(input) : 0;
         const targetSpin = steer * SPIN_RATE;
         this.spinVel += (targetSpin - this.spinVel) * Math.min(1, (steer ? 9 : 5) * h);
         this.yaw += this.spinVel * h;
@@ -996,7 +997,7 @@ export class Player {
 
     stepRail(h, input, eff) {
         const rail = this.rail, r = rail.r;
-        const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        const steer = steerOf(input);
         rail.speed += (-G * rail.dir.y - 0.06 * G - DRAG * rail.speed * rail.speed) * h;
         rail.speed = Math.max(1.5, rail.speed);
         rail.dist += rail.speed * h;
@@ -1519,7 +1520,7 @@ export class Player {
         m.grab = !!this.grab.held;
         m.spinVel = this.state === 'air' ? this.spinVel : bt?.spinVel ?? 0;
         m.charge = this.charge || 0;
-        m.steer = bt ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        m.steer = bt ? 0 : steerOf(input);
         m.fakie = this.switchStance;
         // Head looks down the hill, the way he's travelling, riding and in
         // plain airs (not while grabbing, flipping or spinning).
@@ -1643,7 +1644,7 @@ export class Player {
             }
         } else {
             // Lean into carves; heelside/toeside depends on which way we face.
-            const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+            const steer = steerOf(input);
             const leanTarget = this.state === 'ride' && !bt?.held ? steer * Math.min(1, this.speed / 10) * (0.5 + 0.12 * Math.min(1, Math.max(0, this.speed - 10) / 12)) : 0;
             // He has weight: the lean gathers, sets a hair past the angle and
             // settles, instead of jumping toward it the moment a key goes down.

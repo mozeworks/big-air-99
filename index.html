@@ -102,7 +102,20 @@
     .help { position: absolute; bottom: 12px; left: 18px; right: 18px; font-size: 12px; font-weight: bold; line-height: 1.8;
         color: #1b2638; text-shadow: none; -webkit-font-smoothing: antialiased; }
     .help b { background: #0d142086; color: #fff; padding: 1px 5px; border-radius: 3px; margin-right: 3px; }
-    .help span { margin-right: 14px; }
+    .help span { margin-right: 14px; white-space: nowrap; }
+
+    /* On a controller the prompts name its buttons: data-pad holds the button. */
+    [data-pad] { --size: 12px; font-style: inherit; }
+    body.pad [data-pad] { font-size: 0 !important; display: inline-block; }
+    body.pad [data-pad]::after { content: attr(data-pad); font-size: var(--size); line-height: 1.5; white-space: nowrap; }
+    body.pad #balance [data-pad]::after { line-height: 38px; }
+    .keys [data-pad], .ctl b[data-pad] { --size: 11px; }
+    #boost [data-pad] { --size: 10px; }
+    #mash [data-pad] { --size: 40px; }
+    #duck [data-pad] { --size: 20px; }
+    #balance [data-pad] { --size: 20px; }
+    #replay [data-pad] { --size: 13px; }
+    body.pad .keys-only, body:not(.pad) .pad-only { display: none; }
 
     #title, #panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #0d1b33e6; border: 3px solid #fff; padding: 26px 32px; width: min(460px, calc(100vw - 32px)); display: none; box-shadow: 8px 8px 0 #0005; }
     #title.show, #panel.show { display: block; }
@@ -172,7 +185,7 @@
         <div class="speed"><span id="speed">0</span><small>KM/H</small></div>
         <div id="air"></div>
         <div id="lip"></div>
-        <div id="boost"><div class="label">BOOST <b>SHIFT</b></div><div class="hb"><div id="boost-bar"></div></div></div>
+        <div id="boost"><div class="label">BOOST <b data-pad="R2">SHIFT</b></div><div class="hb"><div id="boost-bar"></div></div></div>
     </div>
     <div class="tr">
         <div class="score" id="score">0</div>
@@ -187,15 +200,15 @@
     </div>
     <div id="trick"></div>
     <div id="slowmo">SLOW-MO</div>
-    <div id="mash"><div class="call">MASH SPACE!</div><div class="meter"><div id="mash-bar"></div></div></div>
+    <div id="mash"><div class="call">MASH <span data-pad="✕">SPACE</span>!</div><div class="meter"><div id="mash-bar"></div></div></div>
     <div id="mirror"><div id="mirror-gap"></div></div>
-    <div id="balance"><span id="bal-a" class="key">A</span><span id="bal-d" class="key">D</span><div id="balance-dot"></div></div>
-    <div id="duck">DUCK!<small>HOLD SPACE</small></div>
+    <div id="balance"><span id="bal-a" class="key" data-pad="◀">A</span><span id="bal-d" class="key" data-pad="▶">D</span><div id="balance-dot"></div></div>
+    <div id="duck">DUCK!<small>HOLD <span data-pad="✕">SPACE</span></small></div>
     <div id="oob">⚠ OFF TRAIL — BEAR COUNTRY ⚠</div>
     <div id="camp"><div id="camp-clock"></div><div id="camp-line"></div></div>
     <div id="toast"></div>
     <div class="help">
-        <span><b>A D</b>carve</span><span><b>W S</b>tuck · brake</span><span><b>SPACE</b>ollie</span><span><b>B</b>butter</span><span id="punch-key" hidden><b>E</b>punch</span><span><b>SHIFT</b>boost</span><span><b>H J K L ;</b>grabs</span><span><b>⌫</b>restart</span><span><b>C</b>cam</span><span><b>V</b>pixels</span><span><b>M</b>sound</span>
+        <span><b data-pad="STICK ◀ ▶">A D</b>carve</span><span><b data-pad="STICK ▲ ▼">W S</b>tuck · brake</span><span><b data-pad="✕">SPACE</b>ollie</span><span><b data-pad="L2">B</b>butter</span><span id="punch-key" hidden><b data-pad="R STICK">E</b>punch</span><span><b data-pad="R2">SHIFT</b>boost</span><span><b data-pad="▢ ◯ △ L1 R1">H J K L ;</b>grabs</span><span><b data-pad="SELECT">⌫</b>restart</span><span><b data-pad="L3">C</b>cam</span><span class="keys-only"><b>V</b>pixels</span><span class="keys-only"><b>M</b>sound</span>
     </div>
 </div>
 
@@ -203,20 +216,20 @@
     <h1>BIG AIR '99</h1>
     <p class="sub">Go big. Stomp it. Walk away.</p>
     <div class="ctl">
-        <b>W</b><span>Drop in · tuck · frontflip</span>
-        <b>A D</b><span>Carve · spin</span>
-        <b>S</b><span>Brake · backflip</span>
-        <b>SPACE</b><span>Hold, release to ollie</span>
-        <b>B</b><span>Hold to butter · A D spins · SPACE pops</span>
-        <b>SHIFT</b><span>Boost · chain tricks for combos</span>
-        <b>H J K L ;</b><span>Grabs · hold to tweak</span>
+        <b data-pad="STICK ▲">W</b><span>Drop in · tuck · frontflip</span>
+        <b data-pad="STICK ◀ ▶">A D</b><span>Carve · spin</span>
+        <b data-pad="STICK ▼">S</b><span>Brake · backflip</span>
+        <b data-pad="✕">SPACE</b><span>Hold, release to ollie</span>
+        <b data-pad="L2">B</b><span>Hold to butter · <i data-pad="◀ ▶">A D</i> spins · <i data-pad="✕">SPACE</i> pops</span>
+        <b data-pad="R2">SHIFT</b><span>Boost · chain tricks for combos</span>
+        <b data-pad="▢ ◯ △ L1 R1">H J K L ;</b><span>Grabs · hold to tweak</span>
     </div>
     <div id="title-body"></div>
-    <p class="keys"><b>W</b> to drop in</p>
+    <p class="keys"><b data-pad="✕">W</b> to drop in</p>
     <p class="community"><a href="https://discord.gg/5q8f6pBTKA" target="_blank" rel="noopener">Discord</a> · devlog, clips, bugs</p>
 </div>
 <div id="panel"></div>
-<div id="replay"><div class="rec">REPLAY</div><div class="slow">◀◀ SLOW</div><div class="skip">ENTER skip</div></div>
+<div id="replay"><div class="rec">REPLAY</div><div class="slow">◀◀ SLOW</div><div class="skip"><span data-pad="✕">ENTER</span> skip</div></div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }

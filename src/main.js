@@ -13,6 +13,7 @@ import { Herd } from './deer.js';
 import { Owl } from './owl.js';
 import { Crew } from './crew.js';
 import { Pace } from './pace.js';
+import { Gamepads, steerOf } from './gamepad.js';
 import { warmUp } from './warmup.js';
 import { HALL_FOG } from './warehousebuild.js';
 import { railX } from './rails.js';
@@ -333,7 +334,7 @@ function game() {
             cam.shake = 1;
             breakCombo();
             boost *= 0.5;
-            crashLine = type === 'bear' ? pickBearLine() : type === 'pond' ? { head: pick(POND_HEADS), quip: pick(POND_QUIPS) } : type === 'punched' ? { head: pick(PUNCH_HEADS), quip: pick(PUNCH_QUIPS) } : null;
+            crashLine = type === 'bear' ? pickBearLine() : type === 'pond' ? { head: pick(POND_HEADS), quip: pick(POND_QUIPS) } : type === 'punched' ? { head: pick(PUNCH_HEADS), quip: pick(punchQuips()) } : null;
             showTrick({ name: '', points: 0 }, 'crash');
             updateBodyHud();
         },
@@ -355,7 +356,7 @@ function game() {
             runScore = 0; breakCombo(); boost = 0;
             cam.mode = 'chase';
             cam.snap = true;
-            toast('Ski patrol: no parking on the run! Hiked you back up — W to drop in', true);
+            toast(`Ski patrol: no parking on the run! Hiked you back up — ${say('W', '✕')} to drop in`, true);
         },
         onFinish() {
             outran = avalanche.active;
@@ -397,9 +398,9 @@ function game() {
     // this level's own number stays for another run). The last one just stops.
     function whatNext() {
         const nth = id => LEVELS.findIndex(l => l.id === id) + 1;
-        if (!NEXT_LEVEL) return `<p class="keys"><b>ENTER</b> hike back up${LEVELS.filter(l => l.id !== LEVEL).map(l => ` · <b>${nth(l.id)}</b> ${l.name}`).join('')}</p>`;
+        if (!NEXT_LEVEL) return `<p class="keys"><b data-pad="✕">ENTER</b> hike back up${LEVELS.filter(l => l.id !== LEVEL).map(l => ` · <b>${nth(l.id)}</b> ${l.name}`).join('')}<span class="pad-only"> · <b>L1</b> level before</span></p>`;
         return `<p class="gear">NEXT: ${NEXT_LEVEL.next} in <span id="next-count">${NEXT_LEVEL_WAIT}</span></p>
-            <p class="keys"><b>ENTER</b> go now · <b>${nth(LEVEL)}</b> ride ${LEVELS[nth(LEVEL) - 1].name} again</p>`;
+            <p class="keys"><b data-pad="✕">ENTER</b> go now · <b data-pad="▢">${nth(LEVEL)}</b> ride ${LEVELS[nth(LEVEL) - 1].name} again</p>`;
     }
     // Countdown to the next level on the results screen. Stops if the panel
     // goes away (restart, hike) or the rider picks this level again.
@@ -531,6 +532,8 @@ function game() {
 
     // -------------------------------------------------------- input
     const input = { left: false, right: false, up: false, down: false, jump: false, method: false, indy: false, tail: false, shifty: false, stalefish: false, butter: false, boostKey: false, boost: false };
+    // How far over a controller's stick is, 0..1. (Hidden, so letting go of every key leaves it be.)
+    Object.defineProperty(input, 'tilt', { value: 1, writable: true });
     const KEYS = {
         ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
         ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -585,6 +588,25 @@ function game() {
     addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
     addEventListener('blur', releaseAll);
 
+    // A controller presses the keys above (see gamepad.js).
+    const pad = new Gamepads({
+        context: () => panelOpen() ? 'panel'
+            : replay.active || rescue.active || blizzard.camping || celebration.active ? 'scene'
+            : player.state === 'ready' ? 'ready' : 'ride',
+        level(which) {
+            const to = LEVELS.findIndex(l => l.id === LEVEL) + (which === 'next' ? 1 : which === 'prev' ? -1 : 0);
+            return LEVELS[to] ? `Digit${to + 1}` : null;
+        },
+        onTilt: k => { input.tilt = k; },
+        onUse() {
+            toast('Controller ready');
+            // Some browsers want a click or a key before they'll play sound.
+            setTimeout(() => { if (!film && sound.ctx && sound.ctx.state === 'suspended') toast('Click the page once to turn the sound on'); }, 1200);
+        },
+    });
+    // What to call a control: its key, or its button.
+    function say(key, button) { return pad.active ? button : key; }
+
     function keepRiding() {
         hidePanel();
         player.getUp();
@@ -592,7 +614,7 @@ function game() {
         replay.crashIndex = -1;
         cam.mode = 'chase';
         cam.snap = true;
-        toast('Back on your feet — W to ride');
+        toast(`Back on your feet — ${say('W', '✕')} to ride`);
     }
 
     // Hiking back up: a couple of seconds of him trudging uphill with his
@@ -692,9 +714,10 @@ function game() {
                 const open = unlocked(l.id);
                 return `<span class="${l.id === LEVEL ? 'on' : open ? '' : 'locked'}"><b>${i + 1}</b> ${l.name}${open ? '' : ' 🔒'}</span>`;
             }).join('') + '</p>'
+            + '<p class="lock-hint pad-only"><b>L1</b> <b>R1</b> change level</p>'
             + (shut < 0 ? '' : `<p class="lock-hint">Finish a ${LEVELS[shut - 1].name} run to unlock ${LEVELS[shut].name}</p>`)
-            + (IS_WAREHOUSE ? '<p class="lock-hint"><b>E</b> punch · hit the pond fast or you swim</p>' : '')
-            + `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b>G</b> to switch</p>`
+            + (IS_WAREHOUSE ? '<p class="lock-hint"><b data-pad="R STICK">E</b> punch · hit the pond fast or you swim</p>' : '')
+            + `<p class="stance"><b>${goofy ? 'GOOFY' : 'REGULAR'}</b> · <b data-pad="△">G</b> to switch</p>`
             + (body.injuries.length
                 ? `<h2 class="hurt">RIDING HURT — THIS RUN</h2>${effectsList(body.effects)}<h2>Because of</h2>${injuryList(body.injuries, true)}`
                 : '');
@@ -729,10 +752,10 @@ function game() {
     ];
     const pick = a => a[Math.floor(Math.random() * a.length)];
     const PUNCH_HEADS = ['KNOCKED OUT', 'LIGHTS OUT', 'DOWN FOR THE COUNT', 'YOU STARTED IT'];
-    const PUNCH_QUIPS = [
+    const punchQuips = () => [
         'The sign did say no punching.',
         'He asked if you were OK. Then he laughed.',
-        'Hold SPACE next time. Ducking is free.',
+        `Hold ${say('SPACE', '✕')} next time. Ducking is free.`,
         'Turns out they have arms too.',
     ];
     let crashLine = null;
@@ -757,8 +780,8 @@ function game() {
                 </div>
             </div>
             <p class="keys">${player.boardSnapped
-                ? '<b>ENTER</b> hike up for a new board'
-                : '<b>ENTER</b> get up and keep riding &nbsp; <b>⌫</b> back to the top'}${body.injuries.length ? ' &nbsp; <b>E</b> rest a week' : ''}</p>`, true, 'crash');
+                ? '<b data-pad="✕">ENTER</b> hike up for a new board'
+                : '<b data-pad="✕">ENTER</b> get up and keep riding &nbsp; <b data-pad="SELECT">⌫</b> back to the top'}${body.injuries.length ? ' &nbsp; <b data-pad="△">E</b> rest a week' : ''}</p>`, true, 'crash');
     }
 
     function showHospital(result) {
@@ -776,7 +799,7 @@ function game() {
                     <p>Estimated recovery: <b>${weeks} weeks</b></p>
                 </div>
             </div>
-            <p class="keys"><b>ENTER</b> do the rehab</p>`, true);
+            <p class="keys"><b data-pad="✕">ENTER</b> do the rehab</p>`, true);
     }
 
     function showDeath() {
@@ -787,7 +810,7 @@ function game() {
             <p class="sub">Buried in an avalanche. No ski patrol, no rehab, not this time.</p>
             <div class="big">${runScore.toLocaleString()} pts</div>
             <p>Went down with you.</p>
-            <p class="keys"><b>ENTER</b> send up the next rider</p>`, false, 'death');
+            <p class="keys"><b data-pad="✕">ENTER</b> send up the next rider</p>`, false, 'death');
     }
 
     let trickTimer = 0;
@@ -1177,7 +1200,7 @@ function game() {
         cam.mode = 'chase';
         cam.snap = true;
         showTrick({ name: 'SURVIVED THE NIGHT', points: CAMP_POINTS }, 'rail');
-        toast('Energy bar kicked in: full boost. W to ride');
+        toast(`Energy bar kicked in: full boost. ${say('W', '✕')} to ride`);
     }
 
     // The view back up the hill while it's chasing you, in a mirror at the top.
@@ -1590,6 +1613,8 @@ function game() {
     };
     const pace = new Pace({ steps: CUTS.length, onCut: n => quality(n + 1), onUndo: quality });
     window.__game.pace = pace;
+    window.__game.pad = pad;
+    window.__game.input = input;
     window.__game.frame = real => frame(real);
     window.__game.camera = camera;
     window.__game.rescue = rescue;
@@ -1600,6 +1625,7 @@ function game() {
     warmUp(renderer, scene, camera);
     renderer.setAnimationLoop(t => {
         if (film) return;
+        pad.poll();
         const delta = pace.tick(t);
         if (delta !== null) frame(Math.min(delta, 1 / 20));
     });
@@ -1773,7 +1799,7 @@ function game() {
                 (off ? powder : spray).emit(player.butterAt, { x: v.x * 0.35, y: 0.9, z: v.z * 0.35 }, 1, 1.2, off ? 0.9 : 1, off ? 0.6 : undefined);
             }
         } else if (player.state === 'ride' && player.speed > 6 && !player.butter?.held) {
-            const carve = Math.abs((input.left ? 1 : 0) - (input.right ? 1 : 0)) + (input.down ? 1.5 : 0);
+            const carve = Math.abs(steerOf(input)) + (input.down ? 1.5 : 0);
             if (carve > 0 && Math.random() < 0.9) {
                 const v = player.vel;
                 tmp.copy(player.pos);
