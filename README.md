@@ -84,6 +84,23 @@ puts you down. `/?level=warehouse&demo=punched` shows it happening.
 
 The arrow keys also steer, if you prefer them.
 
+### Controller
+
+Plug in a PlayStation controller (PS3, PS4 or PS5) and press a button; the
+prompts on screen switch to its buttons. Touch the keyboard and they switch back.
+
+| Button | Does |
+|---|---|
+| Left stick / d-pad | Carve, tuck, brake, spin, flip, balance. Part of a push is part of a turn |
+| ✕ | Drop in. Hold to load, release to ollie. Mash it at bears. Confirms and skips |
+| □ / ○ / △ / L1 / R1 | Method / indy / tail grab / shifty / stalefish |
+| L2 | Hold to butter |
+| R2 | Boost |
+| Right stick (flick or click) | Punch, in the warehouse |
+| L3 / Select | Photo cam / restart |
+| L1 / R1, △ on the start screen | Change level, switch stance |
+| △ on the crash report | Rest a week |
+
 ## Deep powder
 
 Level 3, unlocked by finishing the halfpipe. No groomers: a wide gully of
@@ -138,6 +155,7 @@ Trees, and the sides of stumps and logs, don't move.
   `src/announcer.js`).
 - `src/owl.js` — the snowy owl that swoops over the rider in Deep Powder.
   Add `?owl` to see it straight away.
+- `src/gamepad.js` — controllers: turns buttons into the keys they stand for.
 - `src/pace.js` / `src/warmup.js` / `src/foleyworker.js` — keeping it smooth:
   even frame timing (and less sharpness on machines that need it) / drawing
   everything once while loading / working out the sounds off the main thread.

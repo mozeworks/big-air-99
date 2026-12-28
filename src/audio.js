@@ -1,3 +1,4 @@
+import { steerOf } from './gamepad.js';
 import { FOLEY, render } from './foley.js';
 import { IS_POWDER } from './level.js';
 
@@ -139,7 +140,7 @@ export class Sound {
         if (!this.ctx) return;
         const speed = p.speed, kmh = speed * 3.6;
         const onSnow = p.state === 'ride' && !quiet;
-        const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+        const steer = steerOf(input);
         // How hard the edge is biting: the board's lean eases in and out, so
         // the sound swells through a turn instead of switching on with the key.
         const bite = onSnow ? Math.max(Math.min(1, Math.abs(p.lean) / 0.42), p.butter?.held ? p.butter.k * 0.6 : 0) : 0;
