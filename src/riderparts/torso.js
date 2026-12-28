@@ -160,7 +160,7 @@ export function buildTorso(colors) {
 
     // Tall funnel collar, zipped right up: a flared open tube, thick rim,
     // darker lining inside, a touch taller at the back.
-    const collarGeo = new THREE.CylinderGeometry(0.104, 0.112, 0.12, 22, 2, true);
+    const collarGeo = new THREE.CylinderGeometry(0.1, 0.112, 0.085, 22, 2, true);
     {
         const p = collarGeo.attributes.position;
         for (let i = 0; i < p.count; i++) {
@@ -171,26 +171,26 @@ export function buildTorso(colors) {
         collarGeo.computeVertexNormals();
     }
     const collar = new THREE.Mesh(collarGeo, jacketMat);
-    collar.position.set(-0.008, 0.575, 0);
+    collar.position.set(-0.008, 0.558, 0);
     chest.add(collar);
     const lining = new THREE.Mesh(collarGeo, new THREE.MeshLambertMaterial({ color: shade(colors.jacket, 0.5), side: THREE.BackSide }));
     lining.position.copy(collar.position);
     lining.scale.setScalar(0.97);
     chest.add(lining);
-    const rimGeo = new THREE.TorusGeometry(0.106, 0.009, 6, 24);
+    const rimGeo = new THREE.TorusGeometry(0.102, 0.009, 6, 24);
     rimGeo.rotateX(Math.PI / 2);
     rimGeo.scale(1, 1, 1.12);
     const rim = new THREE.Mesh(rimGeo, jacketMat);
-    rim.position.set(-0.008, 0.635, 0);
+    rim.position.set(-0.008, 0.6, 0);
     chest.add(rim);
     // Front zip: a dark track up the chest to the collar, with a pull tab.
     const zipPts = [];
     for (let y = 0.13; y <= 0.53; y += 0.04) zipPts.push(surface(chestRings, y, 0, 0.003));
-    zipPts.push(new THREE.Vector3(0.098, 0.56, 0), new THREE.Vector3(0.104, 0.632, 0));
+    zipPts.push(new THREE.Vector3(0.098, 0.56, 0), new THREE.Vector3(0.1, 0.598, 0));
     chest.add(strip(zipPts, 0.006, trimMat));
     // Pull tab and cord at the top of the collar.
     const pull = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.034, 0.016), trimMat);
-    pull.position.set(0.112, 0.6, 0);
+    pull.position.set(0.11, 0.57, 0);
     pull.rotation.z = -0.15;
     chest.add(pull);
 

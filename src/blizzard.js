@@ -313,7 +313,7 @@ export class Blizzard {
         const hp = rider.head.position;
         this.caps.forEach((c, i) => {
             c.visible = !shook && pile > 0.05 && dt > 0;
-            if (i === 0) c.position.copy(hp).add(_v.set(-0.02, 0.14, 0).applyQuaternion(rider.head.quaternion));
+            if (i === 0) c.position.copy(hp).add(_v.set(-0.02, 0.12, 0).applyQuaternion(rider.head.quaternion));
             else if (i === 3) c.position.set(0.02, 0.24, DOG_Z);
             else c.position.set(0, 0.5, i === 1 ? -0.19 : 0.19).applyQuaternion(rider.torso.quaternion).add(rider.torso.position);
             c.scale.set(pile, pile * 0.55, pile);
