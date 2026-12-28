@@ -6,7 +6,7 @@ import { buildBinding, mirrorBindings } from './riderparts/binding.js';
 import { buildArm } from './riderparts/arms.js';
 import { buildLeg, placeLeg } from './riderparts/legs.js';
 import { buildHead } from './riderparts/head.js';
-const HEAD_UP = 0.16;   // head centre above the neck point (the head is big now)
+const HEAD_UP = 0.193;  // head centre above the neck point: the chin clears the collar, so his neck shows
 
 // Rider rig. Everything lives in the root's local space:
 //   board long axis = Z (nose toward -Z, the travel direction),

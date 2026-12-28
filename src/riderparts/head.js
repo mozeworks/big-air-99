@@ -1,7 +1,7 @@
 // Chunky cartoon head for the rider: big skull with a square stubbly jaw,
 // nose, ears, smirk, shaggy grunge hair, a slouchy knit beanie with a fold-up
 // cuff and tag, big 2000s goggles with a fat black frame and a printed strap, and a
-// thick neck with a fleece gaiter.
+// neck that shows between a low fleece gaiter and the jaw.
 //
 // buildHead(colors) -> { head, beanie, goggles, neck }
 //   head    Group, origin = head centre, face toward +x, up +y. Contains hair,
@@ -12,7 +12,11 @@
 //           real metre widths in x/z. Place with placeLimb(neck, collar, headCentre).
 import * as THREE from 'three';
 
-const R = 0.13;                      // base skull radius (cartoon big)
+const R = 0.13;                      // base skull radius, before HEAD_SIZE
+// The whole head (hat and goggles too) is drawn at this size: smaller all
+// round, and narrower ear to ear than it is tall, so it isn't a ball. Keep x
+// and y the same: the beanie is tipped about z, and would shear otherwise.
+const HEAD_SIZE = [0.86, 0.86, 0.79];
 
 // Unit-sphere direction -> point on the deformed skull surface.
 function skull(nx, ny, nz, s = 1, out = new THREE.Vector3()) {
@@ -20,9 +24,10 @@ function skull(nx, ny, nz, s = 1, out = new THREE.Vector3()) {
     if (nx < 0 && ny > -0.3) x *= 1.06;                       // rounder back of the cranium
     if (ny < 0) {
         const t = -ny;
-        y *= 1.14;                                             // long heroic jaw
-        z *= 1 - 0.18 * t * t;                                 // jaw narrows to a square chin
-        if (nx > 0) x += 0.022 * t * nx;                       // jaw / chin pushed forward
+        const front = THREE.MathUtils.smoothstep(nx, -0.1, 0.5);
+        y *= 1.14 + 0.18 * front * THREE.MathUtils.smoothstep(t, 0.3, 0.8);   // long jaw, dropping to a chin well below the goggles
+        z *= 1 - 0.12 * t * t;                                 // jaw narrows to a square chin
+        if (nx > 0) x += 0.022 * t * nx + 0.045 * front * THREE.MathUtils.smoothstep(t, 0.45, 0.85);   // chin pushed forward, clear of the neck
         else x *= 1 - 0.45 * t * t;                            // back of the head tucks into the neck
         if (nx > 0.3 && t > 0.6) y -= 0.01 * (t - 0.6) * nx;   // a bit more chin
     }
@@ -101,6 +106,7 @@ export function buildHead(colors) {
     // ------------------------------------------------------------- head
     const head = new THREE.Group();
     head.name = 'head';
+    head.scale.set(...HEAD_SIZE);
 
     // Skull with vertex-coloured stubble on the jaw and warm cheeks.
     const skullGeo = deformSphere(new THREE.SphereGeometry(1, 20, 14), 1);
@@ -141,17 +147,17 @@ export function buildHead(colors) {
     const lipMat = lam(0x4a2018);
     const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.004, 0.042, 2, 6), lipMat);
     mouth.scale.set(0.5, 1, 0.6);
-    mouth.position.copy(at(1, -0.6, 0.025, 0.004));
+    mouth.position.copy(at(1, -0.6, 0.025, -0.001));
     mouth.rotation.set(Math.PI / 2 + 0.12, 0, -0.5);
     head.add(mouth);
     const lowLip = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 5), lam(lerpC(hex(C.skin), hex(0xb05a4a), 0.45)));
     lowLip.scale.set(0.35, 0.35, 1);
-    lowLip.position.copy(at(1, -0.69, 0.015, 0.006));
+    lowLip.position.copy(at(1, -0.69, 0.015, 0.002));
     head.add(lowLip);
     // Chin bump.
-    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 6), lam(lerpC(hex(C.skin), hex(C.hairDark), 0.3)));
-    chin.scale.set(0.7, 0.6, 1.1);
-    chin.position.copy(at(1, -1.05, 0, 0.022));
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 8), lam(lerpC(hex(C.skin), hex(C.hairDark), 0.26)));
+    chin.scale.set(0.62, 0.68, 1.15);
+    chin.position.copy(at(1, -1.35, 0, 0.024));
     head.add(chin);
 
     // Ears.
@@ -375,17 +381,18 @@ export function buildHead(colors) {
     // Limb space: y 0..1 (collar to head centre). Real widths in x/z.
     const neck = new THREE.Group();
     neck.name = 'neck';
-    const neckSkin = new THREE.LatheGeometry([[0.062, 0.3], [0.06, 0.6], [0.056, 0.8], [0.04, 0.9], [0.0, 0.92]].map(([r, y]) => new THREE.Vector2(r, y)), 10);
-    neck.add(new THREE.Mesh(neckSkin, skinMat));
+    const neckSkin = new THREE.LatheGeometry([[0.066, 0.2], [0.072, 0.38], [0.069, 0.5], [0.068, 0.75], [0.05, 0.9], [0.0, 0.92]].map(([r, y]) => new THREE.Vector2(r, y)), 10);
+    neckSkin.translate(-0.012, 0, 0);               // set back a little, under the skull rather than the chin
+    neck.add(new THREE.Mesh(neckSkin, lam(lerpC(hex(C.skin), hex(C.hairDark), 0.16))));   // in the jaw's shade, so the chin stands out
     // Gaiter: fleece tube with a rolled top and a jacket-colour piping band.
-    const gp = [[0.0, 0.0], [0.088, 0.0], [0.094, 0.08], [0.09, 0.16], [0.092, 0.22], [0.092, 0.24], [0.098, 0.28], [0.098, 0.3], [0.093, 0.36], [0.074, 0.4], [0.062, 0.4]];
+    const gp = [[0.0, 0.0], [0.088, 0.0], [0.09, 0.08], [0.084, 0.16], [0.08, 0.24], [0.08, 0.26], [0.086, 0.31], [0.086, 0.33], [0.084, 0.37], [0.08, 0.4], [0.074, 0.4]];
     const gaiterGeo = new THREE.LatheGeometry(gp.map(([r, y]) => new THREE.Vector2(r, y)), 14);
     {
         const p = gaiterGeo.attributes.position, col = new Float32Array(p.count * 3);
         const base = hex(C.panel), pipe = hex(C.jacket), roll = lerpC(hex(C.panel), hex(0x000000), 0.15);
         for (let i = 0; i < p.count; i++) {
             const y = p.getY(i);
-            const c = (y > 0.23 && y < 0.29) ? pipe : y >= 0.29 ? roll : base;
+            const c = (y > 0.25 && y < 0.32) ? pipe : y >= 0.32 ? roll : base;
             col.set([c.r, c.g, c.b], i * 3);
         }
         gaiterGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));

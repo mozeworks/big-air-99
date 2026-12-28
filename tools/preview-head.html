@@ -47,7 +47,7 @@ function rig(x, built) {
     g.add(torso);
     const neckPt = new THREE.Vector3(0, 0.52 + 0.04, 0);
     const head = built.head;
-    head.position.copy(neckPt).add(new THREE.Vector3(0, q.has("off") ? +q.get("off") : 0.16, 0));
+    head.position.copy(neckPt).add(new THREE.Vector3(0, q.has("off") ? +q.get("off") : 0.193, 0));
     head.rotation.set(0, 0, -0.08);
     g.add(head);
     const collar = new THREE.Vector3(0, 0.5, 0);
