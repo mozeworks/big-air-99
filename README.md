@@ -16,6 +16,7 @@ browser caching, so edits show up on a normal reload.)
 | URL | What it does |
 |---|---|
 | `/` | Play |
+| `/?nointro` | Straight to the start card, no title sequence (`?intro` forces it, even with `?film`) |
 | `/?demo` | Autopilot runs the whole course: method off the kicker, speed-checks the step-down, drops the cliff |
 | `/?demo=indy` · `tail` · `shifty` | Same, with a different grab |
 | `/?demo=flip` / `badflip` | Backflip method / an under-rotated one (watch it get hurt) |
@@ -165,6 +166,7 @@ Trees, and the sides of stumps and logs, don't move.
 - `src/injury.js` — injury model and persistence.
 - `src/xray.js` — the X-ray film.
 - `src/bear.js` — the off-trail bear.
+- `src/intro.js` — the title sequence: the flyovers behind the logo (`assets/logo.svg`) when the game opens.
 - `src/deer.js` — deer that watch from the sidelines and bolt if you get close.
 - `src/avalanche.js` — the rare avalanche.
 - `src/debris.js` — gear and board pieces flying off in a crash.
