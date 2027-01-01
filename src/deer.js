@@ -84,13 +84,12 @@ class Deer {
         this.pos = new THREE.Vector3();
     }
 
-    place(x, y, z, side, group) {
+    place(x, y, z, side, group, buck = Math.random() < 0.35) {
         this.pos.set(x, y, z);
         this.side = side;
         this.group = group;
         this.state = 'watch';
         this.out = false;             // run off for good
-        const buck = Math.random() < 0.35;
         this.head.geometry = geometry()[buck ? 'buck' : 'doe'];
         this.root.scale.setScalar(buck ? 1.2 : 0.95 + Math.random() * 0.15);
         this.yaw = -side * Math.PI / 2 + (Math.random() - 0.5) * 1.8;   // facing the run, more or less

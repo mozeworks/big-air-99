@@ -36,10 +36,21 @@ export function unlock(id) {
     return fresh;
 }
 
+// Whether this page was opened from another level, rather than fresh.
+const HOP_KEY = 'snowboard.hop';
+export const cameFromLevel = (() => {
+    try {
+        const hop = sessionStorage.getItem(HOP_KEY) === '1';
+        sessionStorage.removeItem(HOP_KEY);
+        return hop;
+    } catch { return false; }
+})();
+
 // Reload into another level, keeping the other query options (stance etc.).
 export function goToLevel(level) {
     const p = new URLSearchParams(location.search);
     if (level === 'bigair') p.delete('level'); else p.set('level', level);
     const q = p.toString();
+    try { sessionStorage.setItem(HOP_KEY, '1'); } catch { }
     location.href = location.pathname + (q ? '?' + q : '');
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SnowTrails } from './snowtrails.js';
 import { buildCourse, heightAt, normalAt, LIP_S, LIP2_S, CLIFF_S, CLIFF_X, FEATURES, FINISH_S, RAIL, QP, COURSE_HALF_WIDTH, inQuarterPipe, TUBE, tubeFloor, inTubePipe, groundAt, PIPE, WALLS, inDeepSnow } from './course.js';
-import { IS_BIGAIR, IS_PIPE, IS_POWDER, IS_WAREHOUSE, LEVEL, LEVELS, NEXT_LEVEL, unlocked, unlock, goToLevel, BEST_KEY } from './level.js';
+import { IS_BIGAIR, IS_PIPE, IS_POWDER, IS_WAREHOUSE, LEVEL, LEVELS, NEXT_LEVEL, unlocked, unlock, goToLevel, cameFromLevel, BEST_KEY } from './level.js';
 import { planing, Player, hangRate } from './player.js';
 import { Body, effectsOf, describeEffects } from './injury.js';
 import { buildSky, BlobShadow, Spray, PowderCloud, Blood, Flurries, BoostArcs } from './fx.js';
@@ -15,6 +15,7 @@ import { Crew } from './crew.js';
 import { Pace } from './pace.js';
 import { Gamepads, steerOf } from './gamepad.js';
 import { warmUp } from './warmup.js';
+import { Intro } from './intro.js';
 import { HALL_FOG } from './warehousebuild.js';
 import { railX } from './rails.js';
 import { Avalanche, AVALANCHE_CHANCE } from './avalanche.js';
@@ -74,6 +75,7 @@ function poseViewer(name) {
     $('hud').style.display = 'none';
     $('panel').style.display = 'none';
     $('title').style.display = 'none';
+    document.body.classList.remove('intro', 'intro-big');
     retro = false;
     applyResolution();
     let angle = Number(params.get('angle') ?? 0.6);
@@ -590,7 +592,7 @@ function game() {
 
     // A controller presses the keys above (see gamepad.js).
     const pad = new Gamepads({
-        context: () => panelOpen() ? 'panel'
+        context: () => intro?.active ? 'scene' : panelOpen() ? 'panel'
             : replay.active || rescue.active || blizzard.camping || celebration.active ? 'scene'
             : player.state === 'ready' ? 'ready' : 'ride',
         level(which) {
@@ -1595,6 +1597,58 @@ function game() {
         }
     }, true);
 
+    // -------------------------------------------------------- title sequence
+    // Flyovers and the logo until something's pressed (see intro.js). Only
+    // when the game is opened: not between levels, nor for demos and tools.
+    // ?intro forces it (with ?film too), ?nointro skips it.
+    const wantIntro = params.has('intro') || !cameFromLevel && !['nointro', 'demo', 'film'].some(k => params.has(k));
+    const intro = IS_BIGAIR && wantIntro ? new Intro(scene, {
+        player, herd, course, heightAt, normalAt, flurries, powder, camera,
+        veil: k => { $('whiteout').style.opacity = k; },
+    }) : null;
+    let startT = -1, startKey = null;      // seconds since the press; the key, till it's let go
+    const START_TIME = 0.6;
+    function pressStart() {
+        if (startT >= 0) return;
+        startT = 0;
+        sound.unlock();
+        sound.swish(0.8);
+        document.body.classList.add('intro-go');
+    }
+    function stepIntro(real) {
+        intro.step(real, time);
+        cam.look.copy(intro.look);
+        sky.position.copy(camera.position);
+        const p = player.pos;
+        shadow.update(p.x, player.groundY, p.z, normalAt(p.x, p.z, tmp2), Math.max(0, p.y - player.groundY), player.yaw);
+        if (startT < 0) return;
+        startT += real;
+        $('whiteout').style.opacity = Math.max(Number($('whiteout').style.opacity), Math.min(1, startT / START_TIME * 1.3));
+        if (startT < START_TIME) return;
+        intro.finish();
+        document.body.classList.remove('intro-go');
+        document.body.classList.add('intro-done');       // the white clears, the title card comes in
+        setTimeout(() => document.body.classList.remove('intro-done'), 700);
+        cam.mode = 'chase';
+        cam.snap = true;
+        updateCamera(real, time);
+    }
+    if (intro) {
+        document.body.classList.add('intro');
+        addEventListener('keydown', e => {
+            // Still leaning on the key that started it: that's not a drop-in.
+            if (!intro.active) { if (e.repeat && e.code === startKey) e.stopImmediatePropagation(); return; }
+            if (shortcut(e) || ['Meta', 'Control', 'Alt', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key)) return;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            startKey = e.code;
+            if (!e.repeat) pressStart();
+        }, true);
+        addEventListener('keyup', e => { if (e.code === startKey) startKey = null; }, true);
+        addEventListener('pointerdown', () => { if (intro.active) pressStart(); });
+        document.body.classList.add('intro-ready');
+    } else document.body.classList.remove('intro', 'intro-big');
+
     // -------------------------------------------------------- loop
     let timeScale = 1;
     let time = 0;
@@ -1617,6 +1671,7 @@ function game() {
     window.__game.input = input;
     window.__game.frame = real => frame(real);
     window.__game.camera = camera;
+    window.__game.intro = intro;
     window.__game.rescue = rescue;
     window.__game.celebration = celebration;
     light.tag(scene);
@@ -1720,12 +1775,18 @@ function game() {
         const dt = real * timeScale;
         time += dt;
         // Speed lines from about 55 km/h, full by 85, only on the live chase cam.
-        const live = !replay.active && !celebration.active && !rescue.active && !cam.fixed && cam.mode === 'chase'
+        const live = !intro?.active && !replay.active && !celebration.active && !rescue.active && !cam.fixed && cam.mode === 'chase'
             && (player.state === 'ride' || player.state === 'air' || player.state === 'rail');
         speedLines.update(real, live ? Math.max(input.boost ? 0.8 : 0, Math.min(1, Math.max(0, (player.speed - 15.3) / 8.3))) : 0, 0.5, 0.48, retro ? 0.5 : 1);
         sound.update(player, input, replay.active || panelOpen());
         flurries.update(real, camera.position);
 
+        if (intro?.active) {
+            stepIntro(real);
+            spray.update(dt); powder.update(dt);
+            render();
+            return;
+        }
         if (replay.active) {
             const p = stepReplay(real);
             spray.update(dt); powder.update(dt); smoke.update(dt);
